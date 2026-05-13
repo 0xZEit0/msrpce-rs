@@ -1,0 +1,32 @@
+[package]
+name = "ndr-rs"
+version = "0.1.0"
+edition = "2021"
+description = "Network Data Representation (NDR) serialization for Rust"
+repository = "https://github.com/yourusername/ndr-rs"
+license = "MIT OR Apache-2.0"
+keywords = ["ndr", "rpc", "serialization", "dce", "ms-rpc"]
+categories = ["encoding", "network-programming"]
+
+[dependencies]
+ndr-derive = { path = "derive", optional = true }
+
+[features]
+default = ["derive"]
+derive = ["dep:ndr-derive"] # 👈 Syntaxe correcte : "dep:nom_crate"
+
+[dev-dependencies]
+pretty_assertions = "1.4"
+
+[[example]]
+name = "basic"
+path = "examples/basic.rs"
+
+[[example]]
+name = "derive"
+path = "examples/derive.rs"
+required-features = ["derive"]
+
+[[example]]
+name = "ndr64"
+path = "examples/ndr64.rs"
