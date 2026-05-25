@@ -3,6 +3,8 @@ name = "msrpce-ndr-derive"
 version = "0.1.0"
 edition = "2024"
 description = "Derive macros for msrpce-ndr"
+repository = "https://github.com/0xZEit0/msrpce-rs"
+license = "MIT OR Apache-2.0"
 
 [lib]
 proc-macro = true

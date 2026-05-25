@@ -16,7 +16,30 @@
 //! msrpce-ndr = { version = "0.1", features = ["derive"] }
 //! ```
 //!
-//! ## Usage rapide
+//! ## Quick start
+//!
+//! Use [`to_ndr`] and [`from_ndr`] for the default Windows-compatible NDR32
+//! context:
+//!
+//! ```rust
+//! use msrpce_ndr::{from_ndr, to_ndr, NdrSerialize, NdrDeserialize};
+//!
+//! #[derive(Debug, PartialEq, NdrSerialize, NdrDeserialize)]
+//! struct Person {
+//!     id: u32,
+//!     name: String,
+//!     age: u8,
+//! }
+//!
+//! let alice = Person { id: 1, name: "Alice".to_string(), age: 30 };
+//!
+//! let bytes = to_ndr(&alice).unwrap();
+//! let decoded: Person = from_ndr(&bytes).unwrap();
+//!
+//! assert_eq!(alice, decoded);
+//! ```
+//!
+//! Use [`Ndr`] directly when you need a reusable or customized context:
 //!
 //! ```rust
 //! use msrpce_ndr::{Ndr, NdrSerialize, NdrDeserialize};

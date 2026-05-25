@@ -21,6 +21,33 @@ The Cargo package name is `msrpce-ndr`; the Rust import path is
 
 ## Quick Start
 
+For the default Windows-compatible NDR32 encoding, use the shortcut functions
+`to_ndr` and `from_ndr`:
+
+```rust
+use msrpce_ndr::{from_ndr, to_ndr, NdrDeserialize, NdrSerialize};
+
+#[derive(Debug, PartialEq, NdrSerialize, NdrDeserialize)]
+struct Header {
+    version: u32,
+    flags: u16,
+}
+
+let value = Header {
+    version: 1,
+    flags: 0x20,
+};
+
+let bytes = to_ndr(&value)?;
+let decoded: Header = from_ndr(&bytes)?;
+
+assert_eq!(value, decoded);
+# Ok::<(), msrpce_ndr::NdrError>(())
+```
+
+Use `Ndr` directly when you need to keep a reusable context or choose a
+non-default transfer syntax/data representation:
+
 ```rust
 use msrpce_ndr::{Ndr, NdrDeserialize, NdrSerialize};
 
@@ -41,6 +68,9 @@ let decoded: Header = Ndr::new().deserialize(&bytes)?;
 assert_eq!(value, decoded);
 # Ok::<(), msrpce_ndr::NdrError>(())
 ```
+
+`to_ndr(value)` is equivalent to `Ndr::new().serialize(value)`.
+`from_ndr(bytes)` is equivalent to `Ndr::new().deserialize(bytes)`.
 
 ## Choosing a Transfer Syntax
 
@@ -138,6 +168,15 @@ pointers, and `FullPtr<T>` when full-pointer referent identity is needed.
 cargo test
 cargo test --manifest-path derive/Cargo.toml
 cargo test --manifest-path fuzz/Cargo.toml --no-default-features
+```
+
+Publishing requires the derive crate to exist on crates.io before the main
+crate can be verified, because Cargo removes local `path` dependencies during
+publication:
+
+```bash
+cargo publish -p msrpce-ndr-derive
+cargo publish -p msrpce-ndr
 ```
 
 Useful examples live in `examples/`:

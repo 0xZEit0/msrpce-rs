@@ -2,18 +2,18 @@
 members = [".", "derive", "fuzz"]
 
 [package]
-authors = ["Ayoub Habibes ayoubhabibes@gmail.com"]
+authors = ["Ayoub Habibes <ayoubhabibes@gmail.com>"]
 name = "msrpce-ndr"
 version = "0.1.0"
 edition = "2021"
 description = "MS-RPCE Network Data Representation (NDR/NDR64) serialization for Rust"
-repository = "https://github.com/yourusername/msrpce-ndr"
+repository = "https://github.com/0xZEit0/msrpce-rs"
 license = "MIT OR Apache-2.0"
-keywords = ["ndr", "rpc", "serialization", "dce", "ms-rpc", "ms-rpce"]
+keywords = ["ndr", "rpc", "serialization", "dce", "ms-rpce"]
 categories = ["encoding", "network-programming"]
 
 [dependencies]
-msrpce-ndr-derive = { path = "derive", optional = true }
+msrpce-ndr-derive = { version = "0.1.0", path = "derive", optional = true }
 arbitrary = { version = "1.3", features = ["derive"], optional = true }
 
 [features]
