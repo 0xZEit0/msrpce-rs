@@ -2,7 +2,9 @@
 //!
 //! Exécuter avec : cargo run --example derive --features derive
 
-use ndr_rs::{Ndr, NdrConformantVaryingArray, NdrCursor, NdrDeserialize, NdrSerialize};
+use msrpce_ndr::{
+    Ndr, NdrConformantVaryingArray, NdrCursor, NdrDeserialize, NdrResult, NdrSerialize,
+};
 
 /// Une personne avec des champs simples
 #[derive(Debug, PartialEq, Clone, NdrSerialize, NdrDeserialize)]
@@ -47,7 +49,7 @@ enum Status {
 
 // Implémentation manuelle pour l'enum (car derive ne supporte pas encore les enums)
 impl NdrSerialize for Status {
-    fn serialize(&self, cursor: &mut NdrCursor) -> Result<(), String> {
+    fn serialize(&self, cursor: &mut NdrCursor) -> NdrResult<()> {
         match self {
             Status::Active => {
                 0u8.serialize(cursor)?;
@@ -65,13 +67,13 @@ impl NdrSerialize for Status {
 }
 
 impl NdrDeserialize for Status {
-    fn deserialize(cursor: &mut NdrCursor) -> Result<Self, String> {
+    fn deserialize(cursor: &mut NdrCursor) -> NdrResult<Self> {
         let tag = u8::deserialize(cursor)?;
         match tag {
             0 => Ok(Status::Active),
             1 => Ok(Status::Inactive),
             2 => Ok(Status::Pending(u32::deserialize(cursor)?)),
-            _ => Err(format!("Invalid status tag: {}", tag)),
+            _ => Err(format!("Invalid status tag: {}", tag).into()),
         }
     }
 }
@@ -84,7 +86,7 @@ struct User {
     status: Status, // Utilise l'implémentation manuelle
 }
 
-fn main() -> Result<(), ndr_rs::NdrError> {
+fn main() -> Result<(), msrpce_ndr::NdrError> {
     println!("=== NDR Derive Demo ===\n");
 
     // 1. Test avec Person
@@ -201,7 +203,7 @@ fn main() -> Result<(), ndr_rs::NdrError> {
 
     // 7. Test avec différentes configurations DREP
     println!("7. Testing different DREP configurations");
-    use ndr_rs::{ByteOrder, CharFormat, DataRepresentation, FloatFormat};
+    use msrpce_ndr::{ByteOrder, CharFormat, DataRepresentation, FloatFormat};
 
     let person = Person {
         id: 42,

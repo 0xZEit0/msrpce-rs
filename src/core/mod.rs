@@ -5,7 +5,9 @@
 
 pub mod cursor;
 
-pub use cursor::{NdrCursor, NdrReadCursor, NdrWriteCursor};
+use crate::error::NdrResult;
+
+pub use cursor::{NdrCursor, NdrReadCursor, NdrWriteCursor, DEFAULT_MAX_COLLECTION_COUNT};
 
 /// Core serialization trait for NDR types
 ///
@@ -20,7 +22,7 @@ pub trait NdrSerialize {
     ///
     /// # Returns
     /// `Ok(())` on success, `Err` with error message on failure
-    fn serialize(&self, cursor: &mut NdrCursor) -> Result<(), String>;
+    fn serialize(&self, cursor: &mut NdrCursor) -> NdrResult<()>;
 }
 
 /// Core deserialization trait for NDR types
@@ -36,7 +38,7 @@ pub trait NdrDeserialize: Sized {
     ///
     /// # Returns
     /// `Ok(Self)` on success, `Err` with error message on failure
-    fn deserialize(cursor: &mut NdrCursor) -> Result<Self, String>;
+    fn deserialize(cursor: &mut NdrCursor) -> NdrResult<Self>;
 }
 
 // Re-export primitive implementation modules

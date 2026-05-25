@@ -1,6 +1,13 @@
 //! NDR cursor for byte position, alignment, reads, writes, and deferrals.
 
 use crate::drep::{ByteOrder, DataRepresentation, TransferSyntax};
+use crate::error::{NdrError, NdrResult};
+
+/// Conservative default cap for runtime-sized NDR collections.
+///
+/// Stub metadata is untrusted input. A malformed conformant array count of
+/// `u64::MAX` must fail before attempting to reserve memory.
+pub const DEFAULT_MAX_COLLECTION_COUNT: u64 = 1_048_576;
 
 /// Deferred referent bytes queued by embedded pointers.
 #[derive(Debug, Clone)]
@@ -107,23 +114,24 @@ impl<'a> NdrCursor<'a> {
         }
     }
 
-    fn ensure_writable(&mut self, len: usize) -> Result<(), String> {
-        let needed_end = self.position.checked_add(len).ok_or_else(|| {
-            format!(
-                "Buffer overflow: cannot write {} bytes at position {}",
-                len, self.position
-            )
-        })?;
+    fn ensure_writable(&mut self, len: usize) -> NdrResult<()> {
+        let needed_end = self
+            .position
+            .checked_add(len)
+            .ok_or(NdrError::BufferOverflow {
+                position: self.position,
+                needed: len,
+                capacity: self.len(),
+            })?;
 
         match &mut self.storage {
             CursorStorage::Borrowed(buffer) => {
                 if needed_end > buffer.len() {
-                    return Err(format!(
-                        "Buffer overflow: cannot write {} bytes at position {} (len={})",
-                        len,
-                        self.position,
-                        buffer.len()
-                    ));
+                    return Err(NdrError::BufferOverflow {
+                        position: self.position,
+                        needed: len,
+                        capacity: buffer.len(),
+                    });
                 }
             }
             CursorStorage::Owned(buffer) => {
@@ -169,11 +177,14 @@ impl<'a> NdrCursor<'a> {
         matches!(self.syntax, TransferSyntax::Ndr64)
     }
 
-    pub fn write_count(&mut self, value: u64) -> Result<(), String> {
+    pub fn write_count(&mut self, value: u64) -> NdrResult<()> {
         match self.syntax {
             TransferSyntax::Ndr32 => {
                 if value > u32::MAX as u64 {
-                    return Err(format!("NDR32 count {} exceeds u32::MAX", value));
+                    return Err(NdrError::InvalidCount {
+                        value,
+                        max: u32::MAX as u64,
+                    });
                 }
                 self.align(4)?;
                 self.write_u32(value as u32)
@@ -185,7 +196,7 @@ impl<'a> NdrCursor<'a> {
         }
     }
 
-    pub fn read_count(&mut self) -> Result<u64, String> {
+    pub fn read_count(&mut self) -> NdrResult<u64> {
         match self.syntax {
             TransferSyntax::Ndr32 => {
                 self.align(4)?;
@@ -198,11 +209,26 @@ impl<'a> NdrCursor<'a> {
         }
     }
 
-    pub fn write_pointer_value(&mut self, value: u64) -> Result<(), String> {
+    pub fn read_count_limited(&mut self, max: u64) -> NdrResult<u64> {
+        let value = self.read_count()?;
+        if value > max {
+            return Err(NdrError::InvalidCount { value, max });
+        }
+        Ok(value)
+    }
+
+    pub fn read_default_count(&mut self) -> NdrResult<u64> {
+        self.read_count_limited(DEFAULT_MAX_COLLECTION_COUNT)
+    }
+
+    pub fn write_pointer_value(&mut self, value: u64) -> NdrResult<()> {
         match self.syntax {
             TransferSyntax::Ndr32 => {
                 if value > u32::MAX as u64 {
-                    return Err(format!("NDR32 pointer value {} exceeds u32::MAX", value));
+                    return Err(NdrError::InvalidCount {
+                        value,
+                        max: u32::MAX as u64,
+                    });
                 }
                 self.align(4)?;
                 self.write_u32(value as u32)
@@ -214,7 +240,7 @@ impl<'a> NdrCursor<'a> {
         }
     }
 
-    pub fn read_pointer_value(&mut self) -> Result<u64, String> {
+    pub fn read_pointer_value(&mut self) -> NdrResult<u64> {
         match self.syntax {
             TransferSyntax::Ndr32 => {
                 self.align(4)?;
@@ -227,9 +253,12 @@ impl<'a> NdrCursor<'a> {
         }
     }
 
-    pub fn align(&mut self, alignment: usize) -> Result<(), String> {
+    pub fn align(&mut self, alignment: usize) -> NdrResult<()> {
         if alignment == 0 {
-            return Err("Alignment must be non-zero".to_string());
+            return Err(NdrError::AlignmentError {
+                position: self.position,
+                required_alignment: alignment,
+            });
         }
 
         let padding = (alignment - (self.position % alignment)) % alignment;
@@ -240,19 +269,18 @@ impl<'a> NdrCursor<'a> {
         if self.write_padding {
             self.write_bytes(&vec![0; padding])
         } else if self.position + padding > self.len() {
-            Err(format!(
-                "Buffer underflow: alignment padding of {} bytes would exceed buffer (pos={}, len={})",
-                padding,
-                self.position,
-                self.len()
-            ))
+            Err(NdrError::BufferUnderflow {
+                position: self.position,
+                needed: padding,
+                available: self.remaining(),
+            })
         } else {
             self.position += padding;
             Ok(())
         }
     }
 
-    pub fn write_u8(&mut self, value: u8) -> Result<(), String> {
+    pub fn write_u8(&mut self, value: u8) -> NdrResult<()> {
         self.ensure_writable(1)?;
         match &mut self.storage {
             CursorStorage::Borrowed(buffer) => buffer[self.position] = value,
@@ -262,7 +290,7 @@ impl<'a> NdrCursor<'a> {
         Ok(())
     }
 
-    pub fn write_bytes(&mut self, bytes: &[u8]) -> Result<(), String> {
+    pub fn write_bytes(&mut self, bytes: &[u8]) -> NdrResult<()> {
         self.ensure_writable(bytes.len())?;
         match &mut self.storage {
             CursorStorage::Borrowed(buffer) => {
@@ -276,27 +304,26 @@ impl<'a> NdrCursor<'a> {
         Ok(())
     }
 
-    pub fn write_deferred_placeholder(&mut self) -> Result<usize, String> {
+    pub fn write_deferred_placeholder(&mut self) -> NdrResult<usize> {
         let pos = self.position;
         self.write_pointer_value(0x0002_0000)?;
         Ok(pos)
     }
 
-    pub fn write_at_position(&mut self, pos: usize, data: &[u8]) -> Result<(), String> {
-        let end = pos.checked_add(data.len()).ok_or_else(|| {
-            format!(
-                "Buffer overflow: cannot write {} bytes at position {}",
-                data.len(),
-                pos
-            )
-        })?;
+    pub fn write_at_position(&mut self, pos: usize, data: &[u8]) -> NdrResult<()> {
+        let end = pos
+            .checked_add(data.len())
+            .ok_or(NdrError::BufferOverflow {
+                position: pos,
+                needed: data.len(),
+                capacity: self.len(),
+            })?;
         if end > self.len() {
-            return Err(format!(
-                "Buffer overflow: cannot write {} bytes at position {} (len={})",
-                data.len(),
-                pos,
-                self.len()
-            ));
+            return Err(NdrError::BufferOverflow {
+                position: pos,
+                needed: data.len(),
+                capacity: self.len(),
+            });
         }
         match &mut self.storage {
             CursorStorage::Borrowed(buffer) => buffer[pos..end].copy_from_slice(data),
@@ -311,15 +338,15 @@ impl<'a> NdrCursor<'a> {
         pos
     }
 
-    pub fn write_null_pointer(&mut self) -> Result<(), String> {
+    pub fn write_null_pointer(&mut self) -> NdrResult<()> {
         self.write_pointer_value(0)
     }
 
-    pub fn write_pointer_id(&mut self, id: u32) -> Result<(), String> {
+    pub fn write_pointer_id(&mut self, id: u32) -> NdrResult<()> {
         self.write_pointer_value(u64::from(id))
     }
 
-    pub fn write_u16(&mut self, value: u16) -> Result<(), String> {
+    pub fn write_u16(&mut self, value: u16) -> NdrResult<()> {
         let bytes = match self.drep.byte_order {
             ByteOrder::Little => value.to_le_bytes(),
             ByteOrder::Big => value.to_be_bytes(),
@@ -327,7 +354,7 @@ impl<'a> NdrCursor<'a> {
         self.write_bytes(&bytes)
     }
 
-    pub fn write_u32(&mut self, value: u32) -> Result<(), String> {
+    pub fn write_u32(&mut self, value: u32) -> NdrResult<()> {
         let bytes = match self.drep.byte_order {
             ByteOrder::Little => value.to_le_bytes(),
             ByteOrder::Big => value.to_be_bytes(),
@@ -335,7 +362,7 @@ impl<'a> NdrCursor<'a> {
         self.write_bytes(&bytes)
     }
 
-    pub fn write_u64(&mut self, value: u64) -> Result<(), String> {
+    pub fn write_u64(&mut self, value: u64) -> NdrResult<()> {
         let bytes = match self.drep.byte_order {
             ByteOrder::Little => value.to_le_bytes(),
             ByteOrder::Big => value.to_be_bytes(),
@@ -343,19 +370,19 @@ impl<'a> NdrCursor<'a> {
         self.write_bytes(&bytes)
     }
 
-    pub fn write_i16(&mut self, value: i16) -> Result<(), String> {
+    pub fn write_i16(&mut self, value: i16) -> NdrResult<()> {
         self.write_u16(value as u16)
     }
 
-    pub fn write_i32(&mut self, value: i32) -> Result<(), String> {
+    pub fn write_i32(&mut self, value: i32) -> NdrResult<()> {
         self.write_u32(value as u32)
     }
 
-    pub fn write_i64(&mut self, value: i64) -> Result<(), String> {
+    pub fn write_i64(&mut self, value: i64) -> NdrResult<()> {
         self.write_u64(value as u64)
     }
 
-    pub fn write_f32(&mut self, value: f32) -> Result<(), String> {
+    pub fn write_f32(&mut self, value: f32) -> NdrResult<()> {
         let bytes = match self.drep.byte_order {
             ByteOrder::Little => value.to_bits().to_le_bytes(),
             ByteOrder::Big => value.to_bits().to_be_bytes(),
@@ -363,7 +390,7 @@ impl<'a> NdrCursor<'a> {
         self.write_bytes(&bytes)
     }
 
-    pub fn write_f64(&mut self, value: f64) -> Result<(), String> {
+    pub fn write_f64(&mut self, value: f64) -> NdrResult<()> {
         let bytes = match self.drep.byte_order {
             ByteOrder::Little => value.to_bits().to_le_bytes(),
             ByteOrder::Big => value.to_bits().to_be_bytes(),
@@ -371,13 +398,13 @@ impl<'a> NdrCursor<'a> {
         self.write_bytes(&bytes)
     }
 
-    pub fn peek_u32(&self) -> Result<u32, String> {
+    pub fn peek_u32(&self) -> NdrResult<u32> {
         if self.position + 4 > self.len() {
-            return Err(format!(
-                "Buffer underflow: cannot peek u32 at position {} (len={})",
-                self.position,
-                self.len()
-            ));
+            return Err(NdrError::BufferUnderflow {
+                position: self.position,
+                needed: 4,
+                available: self.remaining(),
+            });
         }
         let bytes = match &self.storage {
             CursorStorage::Borrowed(buffer) => &buffer[self.position..self.position + 4],
@@ -390,25 +417,28 @@ impl<'a> NdrCursor<'a> {
         })
     }
 
-    pub fn read_pointer_id(&mut self) -> Result<u32, String> {
+    pub fn read_pointer_id(&mut self) -> NdrResult<u32> {
         let value = self.read_pointer_value()?;
-        u32::try_from(value).map_err(|_| format!("Pointer value {} exceeds u32::MAX", value))
+        u32::try_from(value).map_err(|_| NdrError::InvalidCount {
+            value,
+            max: u32::MAX as u64,
+        })
     }
 
-    pub fn is_null_pointer(&mut self) -> Result<bool, String> {
+    pub fn is_null_pointer(&mut self) -> NdrResult<bool> {
         let pos = self.position;
         let result = self.read_pointer_value().map(|value| value == 0);
         self.position = pos;
         result
     }
 
-    pub fn read_u8(&mut self) -> Result<u8, String> {
+    pub fn read_u8(&mut self) -> NdrResult<u8> {
         if self.position >= self.len() {
-            return Err(format!(
-                "Buffer underflow: cannot read u8 at position {} (len={})",
-                self.position,
-                self.len()
-            ));
+            return Err(NdrError::BufferUnderflow {
+                position: self.position,
+                needed: 1,
+                available: 0,
+            });
         }
         let value = match &self.storage {
             CursorStorage::Borrowed(buffer) => buffer[self.position],
@@ -418,14 +448,17 @@ impl<'a> NdrCursor<'a> {
         Ok(value)
     }
 
-    pub fn read_bytes(&mut self, len: usize) -> Result<&[u8], String> {
-        if self.position + len > self.len() {
-            return Err(format!(
-                "Buffer underflow: cannot read {} bytes at position {} (len={})",
-                len,
-                self.position,
-                self.len()
-            ));
+    pub fn read_bytes(&mut self, len: usize) -> NdrResult<&[u8]> {
+        if self
+            .position
+            .checked_add(len)
+            .is_none_or(|end| end > self.len())
+        {
+            return Err(NdrError::BufferUnderflow {
+                position: self.position,
+                needed: len,
+                available: self.remaining(),
+            });
         }
         let start = self.position;
         self.position += len;
@@ -435,7 +468,7 @@ impl<'a> NdrCursor<'a> {
         })
     }
 
-    pub fn read_u16(&mut self) -> Result<u16, String> {
+    pub fn read_u16(&mut self) -> NdrResult<u16> {
         let bytes = self.read_bytes(2)?;
         let array = [bytes[0], bytes[1]];
         Ok(match self.drep.byte_order {
@@ -444,7 +477,7 @@ impl<'a> NdrCursor<'a> {
         })
     }
 
-    pub fn read_u32(&mut self) -> Result<u32, String> {
+    pub fn read_u32(&mut self) -> NdrResult<u32> {
         let bytes = self.read_bytes(4)?;
         let array = [bytes[0], bytes[1], bytes[2], bytes[3]];
         Ok(match self.drep.byte_order {
@@ -453,7 +486,7 @@ impl<'a> NdrCursor<'a> {
         })
     }
 
-    pub fn read_u64(&mut self) -> Result<u64, String> {
+    pub fn read_u64(&mut self) -> NdrResult<u64> {
         let bytes = self.read_bytes(8)?;
         let array = [
             bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
@@ -464,27 +497,27 @@ impl<'a> NdrCursor<'a> {
         })
     }
 
-    pub fn read_i16(&mut self) -> Result<i16, String> {
+    pub fn read_i16(&mut self) -> NdrResult<i16> {
         Ok(self.read_u16()? as i16)
     }
 
-    pub fn read_i32(&mut self) -> Result<i32, String> {
+    pub fn read_i32(&mut self) -> NdrResult<i32> {
         Ok(self.read_u32()? as i32)
     }
 
-    pub fn read_i64(&mut self) -> Result<i64, String> {
+    pub fn read_i64(&mut self) -> NdrResult<i64> {
         Ok(self.read_u64()? as i64)
     }
 
-    pub fn read_f32(&mut self) -> Result<f32, String> {
+    pub fn read_f32(&mut self) -> NdrResult<f32> {
         Ok(f32::from_bits(self.read_u32()?))
     }
 
-    pub fn read_f64(&mut self) -> Result<f64, String> {
+    pub fn read_f64(&mut self) -> NdrResult<f64> {
         Ok(f64::from_bits(self.read_u64()?))
     }
 
-    pub fn flush_deferred(&mut self) -> Result<(), String> {
+    pub fn flush_deferred(&mut self) -> NdrResult<()> {
         while !self.deferred_queue.is_empty() {
             let deferred: Vec<DeferredWrite> = self.deferred_queue.drain(..).collect();
             for dw in deferred {

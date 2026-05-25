@@ -3,7 +3,7 @@
 version = 4
 
 [[package]]
-name = "ndr-derive"
+name = "msrpce-ndr-derive"
 version = "0.1.0"
 dependencies = [
  "quote",

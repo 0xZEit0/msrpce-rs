@@ -5,6 +5,7 @@
 //! - TRUE is represented as a non-zero octet (one or more bits set to 1)
 
 use crate::core::{NdrCursor, NdrDeserialize, NdrSerialize};
+use crate::error::NdrResult;
 
 impl NdrSerialize for bool {
     /// Serializes a boolean value into the NDR byte stream.
@@ -18,7 +19,7 @@ impl NdrSerialize for bool {
     ///
     /// # Returns
     /// `Ok(())` on success, `Err` if writing fails.
-    fn serialize(&self, cursor: &mut NdrCursor) -> Result<(), String> {
+    fn serialize(&self, cursor: &mut NdrCursor) -> NdrResult<()> {
         let byte = if *self { 0x01u8 } else { 0x00u8 };
         cursor.write_u8(byte)
     }
@@ -37,7 +38,7 @@ impl NdrDeserialize for bool {
     /// # Returns
     /// `Ok(true)` if the octet is non-zero, `Ok(false)` if zero,
     /// `Err` if reading fails.
-    fn deserialize(cursor: &mut NdrCursor) -> Result<Self, String> {
+    fn deserialize(cursor: &mut NdrCursor) -> NdrResult<Self> {
         let byte = cursor.read_u8()?;
         Ok(byte != 0)
     }
@@ -91,7 +92,7 @@ mod tests {
 
         let value = bool::deserialize(&mut cursor).unwrap();
 
-        assert_eq!(value, false);
+        assert!(!value);
         assert_eq!(cursor.position(), 1);
     }
 
@@ -102,7 +103,7 @@ mod tests {
 
         let value = bool::deserialize(&mut cursor).unwrap();
 
-        assert_eq!(value, true);
+        assert!(value);
         assert_eq!(cursor.position(), 1);
     }
 

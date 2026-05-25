@@ -3,6 +3,8 @@
 //! The DREP field is a 4-byte array that specifies the data representation
 //! formats used in the NDR stream.
 
+use crate::error::NdrResult;
+
 /// Byte order (endianness) for integers and floats
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ByteOrder {
@@ -49,21 +51,21 @@ impl DataRepresentation {
     ///
     /// Windows NDR32/NDR64 commonly uses `[0x10, 0x00, 0x00, 0x00]`:
     /// little-endian integers, ASCII chars, IEEE floats.
-    pub fn from_bytes(bytes: [u8; 4]) -> Result<Self, String> {
+    pub fn from_bytes(bytes: [u8; 4]) -> NdrResult<Self> {
         if bytes[3] != 0 {
-            return Err(format!("Reserved DREP byte must be zero: got {}", bytes[3]));
+            return Err(format!("Reserved DREP byte must be zero: got {}", bytes[3]).into());
         }
 
         let byte_order = match bytes[0] {
             0x00 => ByteOrder::Big,
             0x10 => ByteOrder::Little,
-            v => return Err(format!("Invalid integer byte order value: 0x{v:02X}")),
+            v => return Err(format!("Invalid integer byte order value: 0x{v:02X}").into()),
         };
 
         let char_format = match bytes[1] {
             0x00 => CharFormat::Ascii,
             0x01 => CharFormat::Ebcdic,
-            v => return Err(format!("Invalid character format value: {}", v)),
+            v => return Err(format!("Invalid character format value: {}", v).into()),
         };
 
         let float_format = match bytes[2] {
@@ -71,7 +73,7 @@ impl DataRepresentation {
             0x01 => FloatFormat::Vax,
             0x02 => FloatFormat::Cray,
             0x03 => FloatFormat::Ibm,
-            v => return Err(format!("Invalid floating-point format value: {}", v)),
+            v => return Err(format!("Invalid floating-point format value: {}", v).into()),
         };
 
         Ok(DataRepresentation {

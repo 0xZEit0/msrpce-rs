@@ -2,8 +2,9 @@
 //!
 //! Exécuter avec : cargo run --example ndr64
 
-use ndr_rs::{
-    Ndr, NdrConformantVaryingArray, NdrCursor, NdrDeserialize, NdrSerialize, NdrWString, UniquePtr,
+use msrpce_ndr::{
+    Ndr, NdrConformantVaryingArray, NdrCursor, NdrDeserialize, NdrResult, NdrSerialize, NdrWString,
+    UniquePtr,
 };
 
 #[derive(Debug, PartialEq, Clone)]
@@ -14,7 +15,7 @@ struct LookupStub {
 }
 
 impl NdrSerialize for LookupStub {
-    fn serialize(&self, cursor: &mut NdrCursor) -> Result<(), String> {
+    fn serialize(&self, cursor: &mut NdrCursor) -> NdrResult<()> {
         self.server.serialize(cursor)?;
         self.opnums.serialize(cursor)?;
         self.optional_flags.serialize(cursor)
@@ -22,7 +23,7 @@ impl NdrSerialize for LookupStub {
 }
 
 impl NdrDeserialize for LookupStub {
-    fn deserialize(cursor: &mut NdrCursor) -> Result<Self, String> {
+    fn deserialize(cursor: &mut NdrCursor) -> NdrResult<Self> {
         Ok(Self {
             server: NdrWString::deserialize(cursor)?,
             opnums: NdrConformantVaryingArray::<u16>::deserialize(cursor)?,
@@ -31,7 +32,7 @@ impl NdrDeserialize for LookupStub {
     }
 }
 
-fn main() -> Result<(), ndr_rs::NdrError> {
+fn main() -> Result<(), msrpce_ndr::NdrError> {
     let ndr = Ndr::new_ndr64();
     let stub = LookupStub {
         server: NdrWString::new("SERVER01"),

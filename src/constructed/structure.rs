@@ -10,7 +10,7 @@
 //!
 //! # Example
 //! ```
-//! use ndr_rs::{NdrSerialize, NdrDeserialize, NdrCursor, DataRepresentation};
+//! use msrpce_ndr::{NdrSerialize, NdrDeserialize, NdrCursor, NdrResult, DataRepresentation};
 //!
 //! struct MyStruct {
 //!     a: u32,
@@ -19,7 +19,7 @@
 //! }
 //!
 //! impl NdrSerialize for MyStruct {
-//!     fn serialize(&self, cursor: &mut NdrCursor) -> Result<(), String> {
+//!     fn serialize(&self, cursor: &mut NdrCursor) -> NdrResult<()> {
 //!         self.a.serialize(cursor)?;
 //!         self.b.serialize(cursor)?;
 //!         self.c.serialize(cursor)?;
@@ -28,7 +28,7 @@
 //! }
 //!
 //! impl NdrDeserialize for MyStruct {
-//!     fn deserialize(cursor: &mut NdrCursor) -> Result<Self, String> {
+//!     fn deserialize(cursor: &mut NdrCursor) -> NdrResult<Self> {
 //!         Ok(MyStruct {
 //!             a: u32::deserialize(cursor)?,
 //!             b: u16::deserialize(cursor)?,
@@ -39,20 +39,21 @@
 //! ```
 
 use crate::core::NdrCursor;
+use crate::error::NdrResult;
 
 /// Helper trait for structures that contain a conformant array as their last member.
 ///
 /// When a structure has a conformant array as its last member, the conformance
 /// information (max count) is moved to the beginning of the structure.
 pub trait ConformantStructure {
-    /// The type of the conformant array (usually Vec<T>)
+    /// The type of the conformant array (usually `Vec<T>`)
     type ArrayType;
 
     /// Serializes the structure with its conformance information at the beginning
-    fn serialize_conformant(&self, cursor: &mut NdrCursor) -> Result<(), String>;
+    fn serialize_conformant(&self, cursor: &mut NdrCursor) -> NdrResult<()>;
 
     /// Deserializes the structure with conformance information at the beginning
-    fn deserialize_conformant(cursor: &mut NdrCursor) -> Result<Self, String>
+    fn deserialize_conformant(cursor: &mut NdrCursor) -> NdrResult<Self>
     where
         Self: Sized;
 }
@@ -61,8 +62,8 @@ pub trait ConformantStructure {
 pub trait VaryingStructure {
     type ArrayType;
 
-    fn serialize_varying(&self, cursor: &mut NdrCursor) -> Result<(), String>;
-    fn deserialize_varying(cursor: &mut NdrCursor) -> Result<Self, String>
+    fn serialize_varying(&self, cursor: &mut NdrCursor) -> NdrResult<()>;
+    fn deserialize_varying(cursor: &mut NdrCursor) -> NdrResult<Self>
     where
         Self: Sized;
 }
@@ -71,8 +72,8 @@ pub trait VaryingStructure {
 pub trait ConformantVaryingStructure {
     type ArrayType;
 
-    fn serialize_conformant_varying(&self, cursor: &mut NdrCursor) -> Result<(), String>;
-    fn deserialize_conformant_varying(cursor: &mut NdrCursor) -> Result<Self, String>
+    fn serialize_conformant_varying(&self, cursor: &mut NdrCursor) -> NdrResult<()>;
+    fn deserialize_conformant_varying(cursor: &mut NdrCursor) -> NdrResult<Self>
     where
         Self: Sized;
 }
@@ -111,7 +112,7 @@ pub fn composite_alignment(field_alignments: &[usize]) -> usize {
 ///
 /// # Example
 /// ```ignore
-/// use ndr_rs::impl_ndr_for_struct;
+/// use msrpce_ndr::impl_ndr_for_struct;
 ///
 /// struct MyStruct {
 ///     a: u32,
@@ -125,7 +126,7 @@ pub fn composite_alignment(field_alignments: &[usize]) -> usize {
 macro_rules! impl_ndr_for_struct {
     ($struct_name:ident, $($field_name:ident: $field_type:ty),* $(,)?) => {
         impl $crate::core::NdrSerialize for $struct_name {
-            fn serialize(&self, cursor: &mut $crate::core::NdrCursor) -> Result<(), String> {
+            fn serialize(&self, cursor: &mut $crate::core::NdrCursor) -> $crate::NdrResult<()> {
                 $(
                     self.$field_name.serialize(cursor)?;
                 )*
@@ -134,7 +135,7 @@ macro_rules! impl_ndr_for_struct {
         }
 
         impl $crate::core::NdrDeserialize for $struct_name {
-            fn deserialize(cursor: &mut $crate::core::NdrCursor) -> Result<Self, String> {
+            fn deserialize(cursor: &mut $crate::core::NdrCursor) -> $crate::NdrResult<Self> {
                 Ok($struct_name {
                     $(
                         $field_name: <$field_type>::deserialize(cursor)?,
@@ -150,6 +151,7 @@ mod tests {
     use super::*;
     use crate::core::{NdrCursor, NdrDeserialize, NdrSerialize};
     use crate::drep::DataRepresentation;
+    use crate::error::NdrResult;
 
     fn create_cursor(buffer: &mut [u8]) -> NdrCursor<'_> {
         NdrCursor::new(buffer, DataRepresentation::windows_default())
@@ -165,7 +167,7 @@ mod tests {
     }
 
     impl NdrSerialize for SimpleStruct {
-        fn serialize(&self, cursor: &mut NdrCursor) -> Result<(), String> {
+        fn serialize(&self, cursor: &mut NdrCursor) -> NdrResult<()> {
             self.a.serialize(cursor)?;
             self.b.serialize(cursor)?;
             self.c.serialize(cursor)?;
@@ -174,7 +176,7 @@ mod tests {
     }
 
     impl NdrDeserialize for SimpleStruct {
-        fn deserialize(cursor: &mut NdrCursor) -> Result<Self, String> {
+        fn deserialize(cursor: &mut NdrCursor) -> NdrResult<Self> {
             Ok(SimpleStruct {
                 a: u32::deserialize(cursor)?,
                 b: u16::deserialize(cursor)?,
@@ -219,7 +221,7 @@ mod tests {
     }
 
     impl NdrSerialize for MixedStruct {
-        fn serialize(&self, cursor: &mut NdrCursor) -> Result<(), String> {
+        fn serialize(&self, cursor: &mut NdrCursor) -> NdrResult<()> {
             self.a.serialize(cursor)?; // position 0->1
             self.b.serialize(cursor)?; // align to 4, padding 3 bytes, position 1->4->8
             self.c.serialize(cursor)?; // align to 2? position 8 is even, write at 8->10
@@ -229,7 +231,7 @@ mod tests {
     }
 
     impl NdrDeserialize for MixedStruct {
-        fn deserialize(cursor: &mut NdrCursor) -> Result<Self, String> {
+        fn deserialize(cursor: &mut NdrCursor) -> NdrResult<Self> {
             Ok(MixedStruct {
                 a: u8::deserialize(cursor)?,
                 b: u32::deserialize(cursor)?,
@@ -271,7 +273,7 @@ mod tests {
     }
 
     impl NdrSerialize for InnerStruct {
-        fn serialize(&self, cursor: &mut NdrCursor) -> Result<(), String> {
+        fn serialize(&self, cursor: &mut NdrCursor) -> NdrResult<()> {
             self.x.serialize(cursor)?;
             self.y.serialize(cursor)?;
             Ok(())
@@ -279,7 +281,7 @@ mod tests {
     }
 
     impl NdrDeserialize for InnerStruct {
-        fn deserialize(cursor: &mut NdrCursor) -> Result<Self, String> {
+        fn deserialize(cursor: &mut NdrCursor) -> NdrResult<Self> {
             Ok(InnerStruct {
                 x: u16::deserialize(cursor)?,
                 y: u16::deserialize(cursor)?,
@@ -295,7 +297,7 @@ mod tests {
     }
 
     impl NdrSerialize for OuterStruct {
-        fn serialize(&self, cursor: &mut NdrCursor) -> Result<(), String> {
+        fn serialize(&self, cursor: &mut NdrCursor) -> NdrResult<()> {
             self.a.serialize(cursor)?;
             self.inner.serialize(cursor)?;
             self.b.serialize(cursor)?;
@@ -304,7 +306,7 @@ mod tests {
     }
 
     impl NdrDeserialize for OuterStruct {
-        fn deserialize(cursor: &mut NdrCursor) -> Result<Self, String> {
+        fn deserialize(cursor: &mut NdrCursor) -> NdrResult<Self> {
             Ok(OuterStruct {
                 a: u32::deserialize(cursor)?,
                 inner: InnerStruct::deserialize(cursor)?,
@@ -362,7 +364,7 @@ mod tests {
     }
 
     impl NdrSerialize for StructWithArray {
-        fn serialize(&self, cursor: &mut NdrCursor) -> Result<(), String> {
+        fn serialize(&self, cursor: &mut NdrCursor) -> NdrResult<()> {
             self.len.serialize(cursor)?;
             // Fixed array serializes its elements directly
             for byte in &self.data {
@@ -373,7 +375,7 @@ mod tests {
     }
 
     impl NdrDeserialize for StructWithArray {
-        fn deserialize(cursor: &mut NdrCursor) -> Result<Self, String> {
+        fn deserialize(cursor: &mut NdrCursor) -> NdrResult<Self> {
             Ok(StructWithArray {
                 len: u32::deserialize(cursor)?,
                 data: [
@@ -410,13 +412,13 @@ mod tests {
     struct EmptyStruct;
 
     impl NdrSerialize for EmptyStruct {
-        fn serialize(&self, _cursor: &mut NdrCursor) -> Result<(), String> {
+        fn serialize(&self, _cursor: &mut NdrCursor) -> NdrResult<()> {
             Ok(()) // Nothing to serialize
         }
     }
 
     impl NdrDeserialize for EmptyStruct {
-        fn deserialize(_cursor: &mut NdrCursor) -> Result<Self, String> {
+        fn deserialize(_cursor: &mut NdrCursor) -> NdrResult<Self> {
             Ok(EmptyStruct)
         }
     }
@@ -458,7 +460,7 @@ mod tests {
     }
 
     impl NdrSerialize for StructWithOption {
-        fn serialize(&self, cursor: &mut NdrCursor) -> Result<(), String> {
+        fn serialize(&self, cursor: &mut NdrCursor) -> NdrResult<()> {
             self.required.serialize(cursor)?;
 
             // For Option, we need a discriminator to know if it's present
@@ -478,7 +480,7 @@ mod tests {
     }
 
     impl NdrDeserialize for StructWithOption {
-        fn deserialize(cursor: &mut NdrCursor) -> Result<Self, String> {
+        fn deserialize(cursor: &mut NdrCursor) -> NdrResult<Self> {
             let required = u32::deserialize(cursor)?;
             let has_optional = bool::deserialize(cursor)?;
 

@@ -7,55 +7,48 @@
 
 use crate::core::{NdrCursor, NdrDeserialize, NdrSerialize};
 use crate::drep::FloatFormat;
+use crate::error::{NdrError, NdrResult};
 
 impl NdrSerialize for f32 {
-    fn serialize(&self, cursor: &mut NdrCursor) -> Result<(), String> {
+    fn serialize(&self, cursor: &mut NdrCursor) -> NdrResult<()> {
         cursor.align(4)?;
 
         match cursor.drep().float_format {
             FloatFormat::Ieee => cursor.write_f32(*self),
-            FloatFormat::Vax => Err("VAX float format not yet implemented".to_string()),
-            FloatFormat::Cray => Err("Cray float format not yet implemented".to_string()),
-            FloatFormat::Ibm => Err("IBM float format not yet implemented".to_string()),
+            fmt => Err(NdrError::UnsupportedFloatFormat(fmt)),
         }
     }
 }
 
 impl NdrDeserialize for f32 {
-    fn deserialize(cursor: &mut NdrCursor) -> Result<Self, String> {
+    fn deserialize(cursor: &mut NdrCursor) -> NdrResult<Self> {
         cursor.align(4)?;
 
         match cursor.drep().float_format {
             FloatFormat::Ieee => cursor.read_f32(),
-            FloatFormat::Vax => Err("VAX float format not yet implemented".to_string()),
-            FloatFormat::Cray => Err("Cray float format not yet implemented".to_string()),
-            FloatFormat::Ibm => Err("IBM float format not yet implemented".to_string()),
+            fmt => Err(NdrError::UnsupportedFloatFormat(fmt)),
         }
     }
 }
 
 impl NdrSerialize for f64 {
-    fn serialize(&self, cursor: &mut NdrCursor) -> Result<(), String> {
+    fn serialize(&self, cursor: &mut NdrCursor) -> NdrResult<()> {
         cursor.align(8)?;
 
         match cursor.drep().float_format {
             FloatFormat::Ieee => cursor.write_f64(*self),
-            FloatFormat::Vax => Err("VAX float format not yet implemented".to_string()),
-            FloatFormat::Cray => Err("Cray float format not yet implemented".to_string()),
-            FloatFormat::Ibm => Err("IBM float format not yet implemented".to_string()),
+            fmt => Err(NdrError::UnsupportedFloatFormat(fmt)),
         }
     }
 }
 
 impl NdrDeserialize for f64 {
-    fn deserialize(cursor: &mut NdrCursor) -> Result<Self, String> {
+    fn deserialize(cursor: &mut NdrCursor) -> NdrResult<Self> {
         cursor.align(8)?;
 
         match cursor.drep().float_format {
             FloatFormat::Ieee => cursor.read_f64(),
-            FloatFormat::Vax => Err("VAX float format not yet implemented".to_string()),
-            FloatFormat::Cray => Err("Cray float format not yet implemented".to_string()),
-            FloatFormat::Ibm => Err("IBM float format not yet implemented".to_string()),
+            fmt => Err(NdrError::UnsupportedFloatFormat(fmt)),
         }
     }
 }
@@ -80,7 +73,7 @@ mod tests {
         let mut buffer = [0u8; 4];
         let mut cursor = create_test_cursor(&mut buffer, ByteOrder::Little);
 
-        let value = 3.14159f32;
+        let value = std::f32::consts::PI;
         value.serialize(&mut cursor).unwrap();
 
         let result = f32::from_le_bytes([buffer[0], buffer[1], buffer[2], buffer[3]]);
@@ -89,7 +82,7 @@ mod tests {
 
     #[test]
     fn test_round_trip_f32() {
-        let values = [0.0, 1.0, -1.0, 3.14159, 2.71828];
+        let values = [0.0, 1.0, -1.0, std::f32::consts::PI, std::f32::consts::E];
 
         for &original in &values {
             let mut buffer = [0u8; 4];

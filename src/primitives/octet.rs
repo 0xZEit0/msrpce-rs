@@ -13,6 +13,7 @@
 //! for arrays and vectors of octets.
 
 use crate::core::{NdrCursor, NdrDeserialize, NdrSerialize};
+use crate::error::NdrResult;
 
 // ========== Fixed-size Octet Arrays ==========
 
@@ -23,13 +24,13 @@ use crate::core::{NdrCursor, NdrDeserialize, NdrSerialize};
 /// - No conversion applied to individual bytes
 /// - No alignment between elements
 impl<const N: usize> NdrSerialize for [u8; N] {
-    fn serialize(&self, cursor: &mut NdrCursor) -> Result<(), String> {
+    fn serialize(&self, cursor: &mut NdrCursor) -> NdrResult<()> {
         cursor.write_bytes(self)
     }
 }
 
 impl<const N: usize> NdrDeserialize for [u8; N] {
-    fn deserialize(cursor: &mut NdrCursor) -> Result<Self, String> {
+    fn deserialize(cursor: &mut NdrCursor) -> NdrResult<Self> {
         let bytes = cursor.read_bytes(N)?;
         let mut array = [0u8; N];
         array.copy_from_slice(bytes);
@@ -39,30 +40,8 @@ impl<const N: usize> NdrDeserialize for [u8; N] {
 
 // ========== Dynamic Octet Vectors ==========
 
-/// Serializes a dynamic vector of uninterpreted octets.
-///
-/// # NDR Format
-/// - First: length (u32) indicating number of octets
-/// - Then: the octets themselves
-/// - The length is subject to integer serialization rules (endianness!)
-/// - The octets themselves are NOT converted
-impl NdrSerialize for Vec<u8> {
-    fn serialize(&self, cursor: &mut NdrCursor) -> Result<(), String> {
-        cursor.write_count(self.len() as u64)?;
-        // Serialize the raw bytes with NO conversion
-        cursor.write_bytes(self)
-    }
-}
-
-impl NdrDeserialize for Vec<u8> {
-    fn deserialize(cursor: &mut NdrCursor) -> Result<Self, String> {
-        let len = usize::try_from(cursor.read_count()?)
-            .map_err(|_| "Octet vector length exceeds usize::MAX".to_string())?;
-        // Read exactly that many bytes
-        let bytes = cursor.read_bytes(len)?;
-        Ok(bytes.to_vec())
-    }
-}
+// Note: L'implémentation pour Vec<T> (dont Vec<u8>) se trouve dans constructed/array.rs
+// Elle gère automatiquement le format [count, elements...]
 
 // ========== Byte Slice (reference) ==========
 
@@ -71,8 +50,8 @@ impl NdrDeserialize for Vec<u8> {
 /// # Note
 /// This only works for serialization, not deserialization,
 /// because deserialization would need to allocate.
-impl<'a> NdrSerialize for &'a [u8] {
-    fn serialize(&self, cursor: &mut NdrCursor) -> Result<(), String> {
+impl NdrSerialize for &[u8] {
+    fn serialize(&self, cursor: &mut NdrCursor) -> NdrResult<()> {
         cursor.write_count(self.len() as u64)?;
         cursor.write_bytes(self)
     }
@@ -102,13 +81,13 @@ impl Octet {
 }
 
 impl NdrSerialize for Octet {
-    fn serialize(&self, cursor: &mut NdrCursor) -> Result<(), String> {
+    fn serialize(&self, cursor: &mut NdrCursor) -> NdrResult<()> {
         cursor.write_u8(self.0)
     }
 }
 
 impl NdrDeserialize for Octet {
-    fn deserialize(cursor: &mut NdrCursor) -> Result<Self, String> {
+    fn deserialize(cursor: &mut NdrCursor) -> NdrResult<Self> {
         Ok(Octet(cursor.read_u8()?))
     }
 }
@@ -132,15 +111,15 @@ impl OctetVector {
 }
 
 impl NdrSerialize for OctetVector {
-    fn serialize(&self, cursor: &mut NdrCursor) -> Result<(), String> {
+    fn serialize(&self, cursor: &mut NdrCursor) -> NdrResult<()> {
         cursor.write_count(self.0.len() as u64)?;
         cursor.write_bytes(&self.0)
     }
 }
 
 impl NdrDeserialize for OctetVector {
-    fn deserialize(cursor: &mut NdrCursor) -> Result<Self, String> {
-        let len = usize::try_from(cursor.read_count()?)
+    fn deserialize(cursor: &mut NdrCursor) -> NdrResult<Self> {
+        let len = usize::try_from(cursor.read_default_count()?)
             .map_err(|_| "Octet vector length exceeds usize::MAX".to_string())?;
         let bytes = cursor.read_bytes(len)?;
         Ok(OctetVector(bytes.to_vec()))
@@ -308,8 +287,8 @@ mod tests {
         let mut cursor = create_test_cursor(&mut buffer);
 
         let mut original = [0u8; 256];
-        for i in 0..256 {
-            original[i] = i as u8;
+        for (i, item) in original.iter_mut().enumerate() {
+            *item = i as u8;
         }
         original.serialize(&mut cursor).unwrap();
 

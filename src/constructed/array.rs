@@ -7,6 +7,30 @@
 //! - Conformant-varying: both max size and offset/actual count
 
 use crate::core::{NdrCursor, NdrDeserialize, NdrSerialize};
+use crate::error::NdrResult;
+
+impl<T: NdrSerialize> NdrSerialize for Vec<T> {
+    fn serialize(&self, cursor: &mut NdrCursor) -> NdrResult<()> {
+        cursor.write_count(self.len() as u64)?;
+        for element in self {
+            element.serialize(cursor)?;
+        }
+        Ok(())
+    }
+}
+
+impl<T: NdrDeserialize> NdrDeserialize for Vec<T> {
+    fn deserialize(cursor: &mut NdrCursor) -> NdrResult<Self> {
+        let count = cursor.read_default_count()?;
+        let capacity = usize::try_from(count)
+            .map_err(|_| format!("Array count {} exceeds usize::MAX", count))?;
+        let mut elements = Vec::with_capacity(capacity);
+        for _ in 0..count {
+            elements.push(T::deserialize(cursor)?);
+        }
+        Ok(elements)
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NdrConformantArray<T> {
@@ -22,13 +46,14 @@ impl<T> NdrConformantArray<T> {
         }
     }
 
-    pub fn with_max_count(max_count: u64, elements: Vec<T>) -> Result<Self, String> {
+    pub fn with_max_count(max_count: u64, elements: Vec<T>) -> NdrResult<Self> {
         if elements.len() as u64 != max_count {
             return Err(format!(
                 "Conformant array max_count {} does not match element count {}",
                 max_count,
                 elements.len()
-            ));
+            )
+            .into());
         }
         Ok(Self {
             max_count,
@@ -38,13 +63,14 @@ impl<T> NdrConformantArray<T> {
 }
 
 impl<T: NdrSerialize> NdrSerialize for NdrConformantArray<T> {
-    fn serialize(&self, cursor: &mut NdrCursor) -> Result<(), String> {
+    fn serialize(&self, cursor: &mut NdrCursor) -> NdrResult<()> {
         if self.elements.len() as u64 != self.max_count {
             return Err(format!(
                 "Conformant array max_count {} does not match element count {}",
                 self.max_count,
                 self.elements.len()
-            ));
+            )
+            .into());
         }
         serialize_conformant(cursor, self.max_count, &self.elements, |elem, c| {
             elem.serialize(c)
@@ -53,8 +79,8 @@ impl<T: NdrSerialize> NdrSerialize for NdrConformantArray<T> {
 }
 
 impl<T: NdrDeserialize> NdrDeserialize for NdrConformantArray<T> {
-    fn deserialize(cursor: &mut NdrCursor) -> Result<Self, String> {
-        let max_count = cursor.read_count()?;
+    fn deserialize(cursor: &mut NdrCursor) -> NdrResult<Self> {
+        let max_count = cursor.read_default_count()?;
         let capacity = usize::try_from(max_count)
             .map_err(|_| format!("Conformant array count {} exceeds usize::MAX", max_count))?;
         let mut elements = Vec::with_capacity(capacity);
@@ -84,13 +110,14 @@ impl<T> NdrVaryingArray<T> {
         }
     }
 
-    pub fn with_bounds(offset: u64, actual_count: u64, elements: Vec<T>) -> Result<Self, String> {
+    pub fn with_bounds(offset: u64, actual_count: u64, elements: Vec<T>) -> NdrResult<Self> {
         if elements.len() as u64 != actual_count {
             return Err(format!(
                 "Varying array actual_count {} does not match element count {}",
                 actual_count,
                 elements.len()
-            ));
+            )
+            .into());
         }
         Ok(Self {
             offset,
@@ -101,13 +128,14 @@ impl<T> NdrVaryingArray<T> {
 }
 
 impl<T: NdrSerialize> NdrSerialize for NdrVaryingArray<T> {
-    fn serialize(&self, cursor: &mut NdrCursor) -> Result<(), String> {
+    fn serialize(&self, cursor: &mut NdrCursor) -> NdrResult<()> {
         if self.elements.len() as u64 != self.actual_count {
             return Err(format!(
                 "Varying array actual_count {} does not match element count {}",
                 self.actual_count,
                 self.elements.len()
-            ));
+            )
+            .into());
         }
         serialize_varying(
             cursor,
@@ -120,9 +148,9 @@ impl<T: NdrSerialize> NdrSerialize for NdrVaryingArray<T> {
 }
 
 impl<T: NdrDeserialize> NdrDeserialize for NdrVaryingArray<T> {
-    fn deserialize(cursor: &mut NdrCursor) -> Result<Self, String> {
-        let offset = cursor.read_count()?;
-        let actual_count = cursor.read_count()?;
+    fn deserialize(cursor: &mut NdrCursor) -> NdrResult<Self> {
+        let offset = cursor.read_default_count()?;
+        let actual_count = cursor.read_default_count()?;
         let capacity = usize::try_from(actual_count)
             .map_err(|_| format!("Varying array count {} exceeds usize::MAX", actual_count))?;
         let mut elements = Vec::with_capacity(capacity);
@@ -161,25 +189,28 @@ impl<T> NdrConformantVaryingArray<T> {
         offset: u64,
         actual_count: u64,
         elements: Vec<T>,
-    ) -> Result<Self, String> {
+    ) -> NdrResult<Self> {
         if actual_count > max_count {
             return Err(format!(
                 "Conformant varying array actual_count {} exceeds max_count {}",
                 actual_count, max_count
-            ));
+            )
+            .into());
         }
-        if offset.checked_add(actual_count).unwrap_or(u64::MAX) > max_count {
+        if offset.saturating_add(actual_count) > max_count {
             return Err(format!(
                 "Conformant varying array offset {} + actual_count {} exceeds max_count {}",
                 offset, actual_count, max_count
-            ));
+            )
+            .into());
         }
         if elements.len() as u64 != actual_count {
             return Err(format!(
                 "Conformant varying array actual_count {} does not match element count {}",
                 actual_count,
                 elements.len()
-            ));
+            )
+            .into());
         }
         Ok(Self {
             max_count,
@@ -191,16 +222,12 @@ impl<T> NdrConformantVaryingArray<T> {
 }
 
 impl<T: NdrSerialize> NdrSerialize for NdrConformantVaryingArray<T> {
-    fn serialize(&self, cursor: &mut NdrCursor) -> Result<(), String> {
+    fn serialize(&self, cursor: &mut NdrCursor) -> NdrResult<()> {
         if self.actual_count > self.max_count
-            || self
-                .offset
-                .checked_add(self.actual_count)
-                .unwrap_or(u64::MAX)
-                > self.max_count
+            || self.offset.saturating_add(self.actual_count) > self.max_count
             || self.elements.len() as u64 != self.actual_count
         {
-            return Err("Invalid conformant varying array bounds".to_string());
+            return Err("Invalid conformant varying array bounds".into());
         }
         serialize_conformant_varying(
             cursor,
@@ -214,14 +241,12 @@ impl<T: NdrSerialize> NdrSerialize for NdrConformantVaryingArray<T> {
 }
 
 impl<T: NdrDeserialize> NdrDeserialize for NdrConformantVaryingArray<T> {
-    fn deserialize(cursor: &mut NdrCursor) -> Result<Self, String> {
-        let max_count = cursor.read_count()?;
-        let offset = cursor.read_count()?;
-        let actual_count = cursor.read_count()?;
-        if actual_count > max_count
-            || offset.checked_add(actual_count).unwrap_or(u64::MAX) > max_count
-        {
-            return Err("Invalid conformant varying array bounds".to_string());
+    fn deserialize(cursor: &mut NdrCursor) -> NdrResult<Self> {
+        let max_count = cursor.read_default_count()?;
+        let offset = cursor.read_default_count()?;
+        let actual_count = cursor.read_default_count()?;
+        if actual_count > max_count || offset.saturating_add(actual_count) > max_count {
+            return Err("Invalid conformant varying array bounds".into());
         }
         let capacity = usize::try_from(actual_count).map_err(|_| {
             format!(
@@ -246,7 +271,7 @@ impl<T: NdrDeserialize> NdrDeserialize for NdrConformantVaryingArray<T> {
 pub struct NdrFixedArray<T, const N: usize>(pub [T; N]);
 
 impl<T: NdrSerialize, const N: usize> NdrSerialize for NdrFixedArray<T, N> {
-    fn serialize(&self, cursor: &mut NdrCursor) -> Result<(), String> {
+    fn serialize(&self, cursor: &mut NdrCursor) -> NdrResult<()> {
         for element in &self.0 {
             element.serialize(cursor)?;
         }
@@ -255,7 +280,7 @@ impl<T: NdrSerialize, const N: usize> NdrSerialize for NdrFixedArray<T, N> {
 }
 
 impl<T: NdrDeserialize, const N: usize> NdrDeserialize for NdrFixedArray<T, N> {
-    fn deserialize(cursor: &mut NdrCursor) -> Result<Self, String> {
+    fn deserialize(cursor: &mut NdrCursor) -> NdrResult<Self> {
         let mut elements = Vec::with_capacity(N);
         for _ in 0..N {
             elements.push(T::deserialize(cursor)?);
@@ -281,15 +306,15 @@ impl<T: NdrDeserialize, const N: usize> NdrDeserialize for NdrFixedArray<T, N> {
 ///
 /// # Note
 /// This is a helper for cases where you need explicit conformant array semantics.
-/// For most cases, using Vec<T> with a separate max count field is clearer.
+/// For most cases, using `Vec<T>` with a separate max count field is clearer.
 pub fn serialize_conformant<T, F>(
     cursor: &mut NdrCursor,
     max_count: u64,
     elements: &[T],
     mut serialize_element: F,
-) -> Result<(), String>
+) -> NdrResult<()>
 where
-    F: FnMut(&T, &mut NdrCursor) -> Result<(), String>,
+    F: FnMut(&T, &mut NdrCursor) -> NdrResult<()>,
 {
     // Serialize the max count
     cursor.write_count(max_count)?;
@@ -306,12 +331,12 @@ where
 pub fn deserialize_conformant<T, F>(
     cursor: &mut NdrCursor,
     mut deserialize_element: F,
-) -> Result<Vec<T>, String>
+) -> NdrResult<Vec<T>>
 where
-    F: FnMut(&mut NdrCursor) -> Result<T, String>,
+    F: FnMut(&mut NdrCursor) -> NdrResult<T>,
 {
     // Read the max count
-    let max_count = cursor.read_count()?;
+    let max_count = cursor.read_default_count()?;
 
     // Read max_count elements
     let capacity = usize::try_from(max_count)
@@ -338,9 +363,9 @@ pub fn serialize_varying<T, F>(
     actual_count: u64,
     elements: &[T],
     mut serialize_element: F,
-) -> Result<(), String>
+) -> NdrResult<()>
 where
-    F: FnMut(&T, &mut NdrCursor) -> Result<(), String>,
+    F: FnMut(&T, &mut NdrCursor) -> NdrResult<()>,
 {
     // Serialize offset and actual count
     cursor.write_count(offset)?;
@@ -358,13 +383,13 @@ where
 pub fn deserialize_varying<T, F>(
     cursor: &mut NdrCursor,
     mut deserialize_element: F,
-) -> Result<Vec<T>, String>
+) -> NdrResult<Vec<T>>
 where
-    F: FnMut(&mut NdrCursor) -> Result<T, String>,
+    F: FnMut(&mut NdrCursor) -> NdrResult<T>,
 {
     // Read offset and actual count
-    let _offset = cursor.read_count()?;
-    let actual_count = cursor.read_count()?;
+    let _offset = cursor.read_default_count()?;
+    let actual_count = cursor.read_default_count()?;
 
     // Read actual_count elements
     let capacity = usize::try_from(actual_count)
@@ -393,9 +418,9 @@ pub fn serialize_conformant_varying<T, F>(
     actual_count: u64,
     elements: &[T],
     mut serialize_element: F,
-) -> Result<(), String>
+) -> NdrResult<()>
 where
-    F: FnMut(&T, &mut NdrCursor) -> Result<(), String>,
+    F: FnMut(&T, &mut NdrCursor) -> NdrResult<()>,
 {
     cursor.write_count(max_count)?;
     cursor.write_count(offset)?;
@@ -412,13 +437,13 @@ where
 pub fn deserialize_conformant_varying<T, F>(
     cursor: &mut NdrCursor,
     mut deserialize_element: F,
-) -> Result<Vec<T>, String>
+) -> NdrResult<Vec<T>>
 where
-    F: FnMut(&mut NdrCursor) -> Result<T, String>,
+    F: FnMut(&mut NdrCursor) -> NdrResult<T>,
 {
-    let _max_count = cursor.read_count()?;
-    let _offset = cursor.read_count()?;
-    let actual_count = cursor.read_count()?;
+    let _max_count = cursor.read_default_count()?;
+    let _offset = cursor.read_default_count()?;
+    let actual_count = cursor.read_default_count()?;
 
     let capacity = usize::try_from(actual_count).map_err(|_| {
         format!(
@@ -436,29 +461,29 @@ where
 
 // ========== Helper trait for arrays ==========
 
-/// Extension trait for Vec<T> to serialize as conformant array
+/// Extension trait for `Vec<T>` to serialize as conformant array
 ///
 /// Note: This requires the max count to be provided separately
 /// since it's part of the NDR format.
 pub trait ConformantArrayExt<T> {
-    fn serialize_conformant(&self, cursor: &mut NdrCursor, max_count: u64) -> Result<(), String>
+    fn serialize_conformant(&self, cursor: &mut NdrCursor, max_count: u64) -> NdrResult<()>
     where
         T: NdrSerialize;
 
-    fn deserialize_conformant(cursor: &mut NdrCursor) -> Result<Vec<T>, String>
+    fn deserialize_conformant(cursor: &mut NdrCursor) -> NdrResult<Vec<T>>
     where
         T: NdrDeserialize;
 }
 
 impl<T> ConformantArrayExt<T> for Vec<T> {
-    fn serialize_conformant(&self, cursor: &mut NdrCursor, max_count: u64) -> Result<(), String>
+    fn serialize_conformant(&self, cursor: &mut NdrCursor, max_count: u64) -> NdrResult<()>
     where
         T: NdrSerialize,
     {
         serialize_conformant(cursor, max_count, self, |elem, c| elem.serialize(c))
     }
 
-    fn deserialize_conformant(cursor: &mut NdrCursor) -> Result<Vec<T>, String>
+    fn deserialize_conformant(cursor: &mut NdrCursor) -> NdrResult<Vec<T>>
     where
         T: NdrDeserialize,
     {
@@ -511,7 +536,7 @@ mod tests {
 
         cursor.reset_position();
 
-        let deserialized = deserialize_conformant(&mut cursor, |c| u32::deserialize(c)).unwrap();
+        let deserialized = deserialize_conformant(&mut cursor, u32::deserialize).unwrap();
 
         assert_eq!(elements, deserialized);
     }
@@ -532,7 +557,7 @@ mod tests {
 
         cursor.reset_position();
 
-        let deserialized = deserialize_varying(&mut cursor, |c| u32::deserialize(c)).unwrap();
+        let deserialized = deserialize_varying(&mut cursor, u32::deserialize).unwrap();
 
         assert_eq!(elements, deserialized);
     }
@@ -559,8 +584,7 @@ mod tests {
 
         cursor.reset_position();
 
-        let deserialized =
-            deserialize_conformant_varying(&mut cursor, |c| u32::deserialize(c)).unwrap();
+        let deserialized = deserialize_conformant_varying(&mut cursor, u32::deserialize).unwrap();
 
         assert_eq!(elements, deserialized);
     }
@@ -576,7 +600,7 @@ mod tests {
 
         cursor.reset_position();
 
-        let deserialized = deserialize_conformant(&mut cursor, |c| u32::deserialize(c)).unwrap();
+        let deserialized = deserialize_conformant(&mut cursor, u32::deserialize).unwrap();
 
         assert!(deserialized.is_empty());
     }

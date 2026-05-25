@@ -1,19 +1,25 @@
-//! # NDR-RS - Network Data Representation for Rust
+//! # msrpce-ndr
 //!
-//! Une implémentation en Rust de NDR (Network Data Representation) conforme à la
-//! spécification DCE 1.1 et MS-RPCE.
+//! `msrpce-ndr` serializes and deserializes Microsoft RPC Network Data
+//! Representation payloads. It covers the NDR data layer used by MS-RPCE:
+//! primitive values, DREP, arrays, strings, unions, pointer referents, and
+//! NDR32/NDR64 transfer syntax selection.
+//!
+//! The crate does not implement the complete RPC transport or PDU state
+//! machine. Use it when you already have an MS-RPCE stub payload to encode or
+//! decode.
 //!
 //! ## Installation
 //!
 //! ```toml
 //! [dependencies]
-//! ndr-rs = "0.1"
+//! msrpce-ndr = { version = "0.1", features = ["derive"] }
 //! ```
 //!
 //! ## Usage rapide
 //!
 //! ```rust
-//! use ndr_rs::{Ndr, NdrSerialize, NdrDeserialize};
+//! use msrpce_ndr::{Ndr, NdrSerialize, NdrDeserialize};
 //!
 //! #[derive(Debug, PartialEq, NdrSerialize, NdrDeserialize)]
 //! struct Person {
@@ -30,10 +36,23 @@
 //!
 //! assert_eq!(alice, decoded);
 //! ```
+//!
+//! ## Transfer syntax
+//!
+//! [`Ndr::new`] creates a Windows-compatible NDR32 context. Use
+//! [`Ndr::new_ndr64`] for NDR64, or [`Ndr::with_drep_and_syntax`] when the data
+//! representation and transfer syntax are negotiated elsewhere.
+//!
+//! ## Derive macros
+//!
+//! With the default `derive` feature enabled, structs and enums can derive
+//! [`NdrSerialize`] and [`NdrDeserialize`]. Enum derives require
+//! `#[ndr(tag_type = ...)]` on the enum and `#[ndr(tag = ...)]` on every
+//! variant so the generated wire discriminant is explicit.
 
 // Macros derive (si feature activée)
 #[cfg(feature = "derive")]
-pub use ndr_derive::{NdrDeserialize, NdrSerialize};
+pub use msrpce_ndr_derive::{NdrDeserialize, NdrSerialize};
 
 // Modules
 pub mod api;
@@ -47,8 +66,9 @@ pub mod primitives;
 // Ré-exports publics
 pub use api::{from_ndr, to_ndr, Ndr};
 pub use constructed::{
-    FullPtr, NdrConformantArray, NdrConformantVaryingArray, NdrFixedArray, NdrString,
-    NdrVaryingArray, NdrWString, RefPtr, UniquePtr,
+    DeserializePtrContext, EmbeddedPtr, FullPtr, FullPtrContext, NdrConformantArray,
+    NdrConformantVaryingArray, NdrFixedArray, NdrString, NdrVaryingArray, NdrWString, RefPtr,
+    SerializePtrContext, UniquePtr,
 };
 pub use drep::{ByteOrder, CharFormat, DataRepresentation, FloatFormat, TransferSyntax};
 pub use error::{NdrError, NdrResult};

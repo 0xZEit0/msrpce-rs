@@ -11,8 +11,23 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use crate::core::{NdrCursor, NdrDeserialize, NdrSerialize};
+use crate::error::NdrResult;
 
 pub type ReferentId = u32;
+
+// ========== BOX SUPPORT ==========
+
+impl<T: NdrSerialize> NdrSerialize for Box<T> {
+    fn serialize(&self, cursor: &mut NdrCursor) -> NdrResult<()> {
+        self.as_ref().serialize(cursor)
+    }
+}
+
+impl<T: NdrDeserialize> NdrDeserialize for Box<T> {
+    fn deserialize(cursor: &mut NdrCursor) -> NdrResult<Self> {
+        Ok(Box::new(T::deserialize(cursor)?))
+    }
+}
 
 // ========== CONSTANTS ==========
 
@@ -34,20 +49,20 @@ impl<T> RefPtr<T> {
         self.0
     }
 
-    pub fn as_ref(&self) -> &T {
+    pub fn inner(&self) -> &T {
         &self.0
     }
 }
 
 impl<T: NdrSerialize> NdrSerialize for RefPtr<T> {
-    fn serialize(&self, cursor: &mut NdrCursor) -> Result<(), String> {
+    fn serialize(&self, cursor: &mut NdrCursor) -> NdrResult<()> {
         // Reference pointer: le référent est sérialisé inline
         self.0.serialize(cursor)
     }
 }
 
 impl<T: NdrDeserialize> NdrDeserialize for RefPtr<T> {
-    fn deserialize(cursor: &mut NdrCursor) -> Result<Self, String> {
+    fn deserialize(cursor: &mut NdrCursor) -> NdrResult<Self> {
         T::deserialize(cursor).map(RefPtr)
     }
 }
@@ -87,7 +102,7 @@ impl<T> UniquePtr<T> {
 }
 
 impl<T: NdrSerialize> NdrSerialize for UniquePtr<T> {
-    fn serialize(&self, cursor: &mut NdrCursor) -> Result<(), String> {
+    fn serialize(&self, cursor: &mut NdrCursor) -> NdrResult<()> {
         match self {
             UniquePtr::Some(val) => {
                 // Non-NULL: écrire ID (1) + valeur
@@ -100,7 +115,7 @@ impl<T: NdrSerialize> NdrSerialize for UniquePtr<T> {
 }
 
 impl<T: NdrDeserialize> NdrDeserialize for UniquePtr<T> {
-    fn deserialize(cursor: &mut NdrCursor) -> Result<Self, String> {
+    fn deserialize(cursor: &mut NdrCursor) -> NdrResult<Self> {
         let id = cursor.read_pointer_value()?;
         if id == u64::from(POINTER_NULL) {
             Ok(UniquePtr::None)
@@ -131,7 +146,7 @@ impl<T> FullPtr<T> {
 
 // Version simple sans contexte (pour top-level)
 impl<T: NdrSerialize> NdrSerialize for FullPtr<T> {
-    fn serialize(&self, cursor: &mut NdrCursor) -> Result<(), String> {
+    fn serialize(&self, cursor: &mut NdrCursor) -> NdrResult<()> {
         match self {
             FullPtr::Some(val) => {
                 cursor.write_pointer_value(1)?;
@@ -143,7 +158,7 @@ impl<T: NdrSerialize> NdrSerialize for FullPtr<T> {
 }
 
 impl<T: NdrDeserialize> NdrDeserialize for FullPtr<T> {
-    fn deserialize(cursor: &mut NdrCursor) -> Result<Self, String> {
+    fn deserialize(cursor: &mut NdrCursor) -> NdrResult<Self> {
         let id = cursor.read_pointer_value()?;
         if id == u64::from(POINTER_NULL) {
             Ok(FullPtr::None)
@@ -253,7 +268,7 @@ impl<T: NdrSerialize + Clone> FullPtrContext<T> {
         ctx: &mut SerializePtrContext,
         ptr_addr: *const (),
         is_embedded: bool,
-    ) -> Result<(), String> {
+    ) -> NdrResult<()> {
         match &self.value {
             Some(val) => {
                 if ctx.is_registered(ptr_addr) {
@@ -304,7 +319,7 @@ impl<T> EmbeddedPtr<T> {
 }
 
 impl<T: NdrSerialize + Clone> NdrSerialize for EmbeddedPtr<T> {
-    fn serialize(&self, cursor: &mut NdrCursor) -> Result<(), String> {
+    fn serialize(&self, cursor: &mut NdrCursor) -> NdrResult<()> {
         match &self.value {
             Some(val) => {
                 cursor.write_pointer_id(DEFAULT_REFERENT_ID)?;
@@ -323,7 +338,7 @@ impl<T: NdrSerialize + Clone> NdrSerialize for EmbeddedPtr<T> {
 }
 
 impl<T: NdrDeserialize> NdrDeserialize for EmbeddedPtr<T> {
-    fn deserialize(cursor: &mut NdrCursor) -> Result<Self, String> {
+    fn deserialize(cursor: &mut NdrCursor) -> NdrResult<Self> {
         let id = cursor.read_pointer_value()?;
         if id == u64::from(POINTER_NULL) {
             Ok(EmbeddedPtr::none())
@@ -353,7 +368,7 @@ impl DeferralWriter {
         self.deferred.push(data);
     }
 
-    pub fn write_all(&self, cursor: &mut NdrCursor) -> Result<(), String> {
+    pub fn write_all(&self, cursor: &mut NdrCursor) -> NdrResult<()> {
         for data in &self.deferred {
             cursor.write_bytes(data)?;
         }

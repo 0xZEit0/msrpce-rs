@@ -4,6 +4,7 @@
 //! from which one member is selected by a discriminating tag (discriminant).
 
 use crate::core::{NdrCursor, NdrDeserialize, NdrSerialize};
+use crate::error::NdrResult;
 
 /// Trait for types that can serve as union discriminants.
 pub trait UnionDiscriminant: NdrSerialize + NdrDeserialize + Copy + PartialEq + Eq {
@@ -59,17 +60,17 @@ pub trait NdrUnion: Sized {
     fn get_discriminant(&self) -> Self::Discriminant;
 
     /// Serializes the union (discriminant + member)
-    fn serialize_union(&self, cursor: &mut NdrCursor) -> Result<(), String> {
+    fn serialize_union(&self, cursor: &mut NdrCursor) -> NdrResult<()> {
         self.get_discriminant().serialize(cursor)?;
         self.serialize_member(cursor)
     }
 
-    fn serialize_member(&self, cursor: &mut NdrCursor) -> Result<(), String>;
+    fn serialize_member(&self, cursor: &mut NdrCursor) -> NdrResult<()>;
 
     fn deserialize_with_discriminant(
         cursor: &mut NdrCursor,
         discriminant: Self::Discriminant,
-    ) -> Result<Self, String>;
+    ) -> NdrResult<Self>;
 }
 
 /// Macro to implement NdrSerialize and NdrDeserialize for a union type.
@@ -77,13 +78,13 @@ pub trait NdrUnion: Sized {
 macro_rules! impl_ndr_union_serialize {
     ($union_name:ident, $discriminant_type:ty) => {
         impl $crate::core::NdrSerialize for $union_name {
-            fn serialize(&self, cursor: &mut $crate::core::NdrCursor) -> Result<(), String> {
+            fn serialize(&self, cursor: &mut $crate::core::NdrCursor) -> $crate::NdrResult<()> {
                 <Self as $crate::constructed::union::NdrUnion>::serialize_union(self, cursor)
             }
         }
 
         impl $crate::core::NdrDeserialize for $union_name {
-            fn deserialize(cursor: &mut $crate::core::NdrCursor) -> Result<Self, String> {
+            fn deserialize(cursor: &mut $crate::core::NdrCursor) -> $crate::NdrResult<Self> {
                 let discriminant = <$discriminant_type>::deserialize(cursor)?;
                 <Self as $crate::constructed::union::NdrUnion>::deserialize_with_discriminant(
                     cursor,
@@ -107,7 +108,7 @@ macro_rules! impl_ndr_union {
                 }
             }
 
-            fn serialize_member(&self, cursor: &mut $crate::core::NdrCursor) -> Result<(), String> {
+            fn serialize_member(&self, cursor: &mut $crate::core::NdrCursor) -> $crate::NdrResult<()> {
                 match self {
                     $($union_name::$variant(val) => val.serialize(cursor),)*
                 }
@@ -116,13 +117,13 @@ macro_rules! impl_ndr_union {
             fn deserialize_with_discriminant(
                 cursor: &mut $crate::core::NdrCursor,
                 discriminant: Self::Discriminant,
-            ) -> Result<Self, String> {
+            ) -> $crate::NdrResult<Self> {
                 match discriminant {
                     $(d if d == $discriminant => {
                         let val = <$type>::deserialize(cursor)?;
                         Ok($union_name::$variant(val))
                     })*
-                    _ => Err(format!("Unknown union discriminant: {:?}", discriminant)),
+                    _ => Err(format!("Unknown union discriminant: {:?}", discriminant).into()),
                 }
             }
         }
@@ -172,14 +173,14 @@ mod tests {
         let mut buffer = [0u8; 1024];
         let mut cursor = create_cursor(&mut buffer);
 
-        let original = SimpleUnion::FloatVal(3.14159);
+        let original = SimpleUnion::FloatVal(std::f32::consts::PI);
         original.serialize(&mut cursor).unwrap();
 
         cursor.reset_position();
         let deserialized = SimpleUnion::deserialize(&mut cursor).unwrap();
 
         match deserialized {
-            SimpleUnion::FloatVal(v) => assert!((v - 3.14159).abs() < 0.0001),
+            SimpleUnion::FloatVal(v) => assert!((v - std::f32::consts::PI).abs() < 0.0001),
             _ => panic!("Wrong variant"),
         }
     }
@@ -202,7 +203,7 @@ mod tests {
             }
         }
 
-        fn serialize_member(&self, cursor: &mut NdrCursor) -> Result<(), String> {
+        fn serialize_member(&self, cursor: &mut NdrCursor) -> NdrResult<()> {
             match self {
                 BoolUnion::TrueVal(v) => v.serialize(cursor),
                 BoolUnion::FalseVal(v) => {
@@ -214,7 +215,7 @@ mod tests {
         fn deserialize_with_discriminant(
             cursor: &mut NdrCursor,
             discriminant: Self::Discriminant,
-        ) -> Result<Self, String> {
+        ) -> NdrResult<Self> {
             if discriminant {
                 Ok(BoolUnion::TrueVal(u32::deserialize(cursor)?))
             } else {
@@ -264,14 +265,14 @@ mod tests {
     }
 
     impl NdrSerialize for NonEncapsulatedExample {
-        fn serialize(&self, cursor: &mut NdrCursor) -> Result<(), String> {
+        fn serialize(&self, cursor: &mut NdrCursor) -> NdrResult<()> {
             self.tag.serialize(cursor)?;
             self.value.serialize_member(cursor)
         }
     }
 
     impl NdrDeserialize for NonEncapsulatedExample {
-        fn deserialize(cursor: &mut NdrCursor) -> Result<Self, String> {
+        fn deserialize(cursor: &mut NdrCursor) -> NdrResult<Self> {
             let tag = u8::deserialize(cursor)?;
             let value = SimpleUnion::deserialize_with_discriminant(cursor, tag)?;
             Ok(NonEncapsulatedExample { tag, value })

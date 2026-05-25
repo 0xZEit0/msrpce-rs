@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 820f6b1394baa80442ba350b0a47ef0bc75d52d0e3c984af74d78cfa8afb4ded # shrinks to val = NestedStruct { s: SimpleStruct { a: 0, b: 0, c: 0, d: 0 }, v: [], name: "®" }

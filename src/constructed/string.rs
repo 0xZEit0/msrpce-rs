@@ -12,15 +12,16 @@
 //! Strings must always have at least 1 element (the terminator).
 
 use crate::core::{NdrCursor, NdrDeserialize, NdrSerialize};
+use crate::error::NdrResult;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NdrString(pub String);
 
 impl NdrString {
-    pub fn new(value: impl Into<String>) -> Result<Self, String> {
+    pub fn new(value: impl Into<String>) -> NdrResult<Self> {
         let value = value.into();
         if !value.is_ascii() {
-            return Err("NDR char strings require ASCII data".to_string());
+            return Err("NDR char strings require ASCII data".into());
         }
         Ok(Self(value))
     }
@@ -31,13 +32,13 @@ impl NdrString {
 }
 
 impl NdrSerialize for NdrString {
-    fn serialize(&self, cursor: &mut NdrCursor) -> Result<(), String> {
+    fn serialize(&self, cursor: &mut NdrCursor) -> NdrResult<()> {
         serialize_conformant_varying_string(cursor, (self.0.len() + 1) as u64, 0, &self.0)
     }
 }
 
 impl NdrDeserialize for NdrString {
-    fn deserialize(cursor: &mut NdrCursor) -> Result<Self, String> {
+    fn deserialize(cursor: &mut NdrCursor) -> NdrResult<Self> {
         Ok(Self(deserialize_conformant_varying_string(cursor)?))
     }
 }
@@ -56,7 +57,7 @@ impl NdrWString {
 }
 
 impl NdrSerialize for NdrWString {
-    fn serialize(&self, cursor: &mut NdrCursor) -> Result<(), String> {
+    fn serialize(&self, cursor: &mut NdrCursor) -> NdrResult<()> {
         let units: Vec<u16> = self.0.encode_utf16().collect();
         let count = (units.len() + 1) as u64;
         cursor.write_count(count)?;
@@ -70,21 +71,22 @@ impl NdrSerialize for NdrWString {
 }
 
 impl NdrDeserialize for NdrWString {
-    fn deserialize(cursor: &mut NdrCursor) -> Result<Self, String> {
-        let max_count = cursor.read_count()?;
-        let offset = cursor.read_count()?;
-        let actual_count = cursor.read_count()?;
+    fn deserialize(cursor: &mut NdrCursor) -> NdrResult<Self> {
+        let max_count = cursor.read_default_count()?;
+        let offset = cursor.read_default_count()?;
+        let actual_count = cursor.read_default_count()?;
         if actual_count == 0 {
-            return Err("Invalid wchar string: actual_count must be at least 1".to_string());
+            return Err("Invalid wchar string: actual_count must be at least 1".into());
         }
         if offset != 0 {
-            return Err(format!("Invalid wchar string offset: {}", offset));
+            return Err(format!("Invalid wchar string offset: {}", offset).into());
         }
         if actual_count > max_count {
             return Err(format!(
                 "Invalid wchar string: actual_count {} exceeds max_count {}",
                 actual_count, max_count
-            ));
+            )
+            .into());
         }
 
         let capacity = usize::try_from(actual_count - 1)
@@ -94,7 +96,7 @@ impl NdrDeserialize for NdrWString {
             let unit = u16::deserialize(cursor)?;
             if index == actual_count - 1 {
                 if unit != 0 {
-                    return Err("Invalid wchar string: missing NULL terminator".to_string());
+                    return Err("Invalid wchar string: missing NULL terminator".into());
                 }
             } else {
                 units.push(unit);
@@ -103,7 +105,7 @@ impl NdrDeserialize for NdrWString {
 
         String::from_utf16(&units)
             .map(Self)
-            .map_err(|err| format!("Invalid UTF-16 NDR string: {}", err))
+            .map_err(|err| format!("Invalid UTF-16 NDR string: {}", err).into())
     }
 }
 
@@ -119,17 +121,14 @@ impl NdrDeserialize for NdrWString {
 /// # Note
 /// The actual_count must be at least 1 (for the terminator).
 /// The offset is usually 0 for simple strings.
-pub fn serialize_varying_string(
-    cursor: &mut NdrCursor,
-    offset: u32,
-    s: &str,
-) -> Result<(), String> {
+pub fn serialize_varying_string(cursor: &mut NdrCursor, offset: u32, s: &str) -> NdrResult<()> {
     // Ensure string is ASCII only
     if !s.is_ascii() {
         return Err(format!(
             "Cannot serialize non-ASCII string '{}': NDR strings only support ASCII",
             s
-        ));
+        )
+        .into());
     }
 
     // actual_count = length of string + 1 (for NULL terminator)
@@ -154,13 +153,13 @@ pub fn serialize_varying_string(
 ///
 /// # Returns
 /// The deserialized string (without the NULL terminator)
-pub fn deserialize_varying_string(cursor: &mut NdrCursor) -> Result<String, String> {
+pub fn deserialize_varying_string(cursor: &mut NdrCursor) -> NdrResult<String> {
     // Read metadata
-    let _offset = cursor.read_count()?;
-    let actual_count = cursor.read_count()?;
+    let _offset = cursor.read_default_count()?;
+    let actual_count = cursor.read_default_count()?;
 
     if actual_count == 0 {
-        return Err("Invalid string: actual_count must be at least 1".to_string());
+        return Err("Invalid string: actual_count must be at least 1".into());
     }
 
     // Read actual_count characters (including NULL terminator)
@@ -177,7 +176,8 @@ pub fn deserialize_varying_string(cursor: &mut NdrCursor) -> Result<String, Stri
             return Err(format!(
                 "Invalid string: expected NULL terminator, got '{}' (U+{:04X})",
                 last, last as u32
-            ));
+            )
+            .into());
         }
     }
 
@@ -200,12 +200,13 @@ pub fn serialize_conformant_varying_string(
     max_count: u64,
     offset: u64,
     s: &str,
-) -> Result<(), String> {
+) -> NdrResult<()> {
     if !s.is_ascii() {
         return Err(format!(
             "Cannot serialize non-ASCII string '{}': NDR strings only support ASCII",
             s
-        ));
+        )
+        .into());
     }
 
     let actual_count = (s.len() + 1) as u64;
@@ -215,7 +216,8 @@ pub fn serialize_conformant_varying_string(
             "String length {} + 1 exceeds max_count {}",
             s.len(),
             max_count
-        ));
+        )
+        .into());
     }
 
     // Serialize metadata
@@ -235,14 +237,14 @@ pub fn serialize_conformant_varying_string(
 }
 
 /// Deserializes a conformant-varying NDR string.
-pub fn deserialize_conformant_varying_string(cursor: &mut NdrCursor) -> Result<String, String> {
+pub fn deserialize_conformant_varying_string(cursor: &mut NdrCursor) -> NdrResult<String> {
     // Read metadata
-    let _max_count = cursor.read_count()?;
-    let _offset = cursor.read_count()?;
-    let actual_count = cursor.read_count()?;
+    let _max_count = cursor.read_default_count()?;
+    let _offset = cursor.read_default_count()?;
+    let actual_count = cursor.read_default_count()?;
 
     if actual_count == 0 {
-        return Err("Invalid string: actual_count must be at least 1".to_string());
+        return Err("Invalid string: actual_count must be at least 1".into());
     }
 
     // Read actual_count characters (including NULL terminator)
@@ -256,7 +258,7 @@ pub fn deserialize_conformant_varying_string(cursor: &mut NdrCursor) -> Result<S
     // Verify NULL terminator
     if let Some(&last) = chars.last() {
         if last != '\0' {
-            return Err("Invalid string: missing NULL terminator".to_string());
+            return Err("Invalid string: missing NULL terminator".into());
         }
     }
 
@@ -272,7 +274,7 @@ pub fn serialize_varying_octet_string(
     cursor: &mut NdrCursor,
     offset: u32,
     data: &[u8],
-) -> Result<(), String> {
+) -> NdrResult<()> {
     let actual_count = (data.len() + 1) as u64;
 
     cursor.write_count(u64::from(offset))?;
@@ -284,26 +286,26 @@ pub fn serialize_varying_octet_string(
     Ok(())
 }
 
-pub fn deserialize_varying_octet_string(cursor: &mut NdrCursor) -> Result<Vec<u8>, String> {
-    let _offset = cursor.read_count()?;
-    let actual_count = cursor.read_count()?;
+pub fn deserialize_varying_octet_string(cursor: &mut NdrCursor) -> NdrResult<Vec<u8>> {
+    let _offset = cursor.read_default_count()?;
+    let actual_count = cursor.read_default_count()?;
 
     if actual_count == 0 {
-        return Err("Invalid octet string: actual_count must be at least 1".to_string());
+        return Err("Invalid octet string: actual_count must be at least 1".into());
     }
 
     let data_len = usize::try_from(actual_count - 1)
         .map_err(|_| format!("Octet string count {} exceeds usize::MAX", actual_count))?;
     let mut data = vec![0u8; data_len];
 
-    for i in 0..data_len {
-        data[i] = cursor.read_u8()?;
+    for item in data.iter_mut().take(data_len) {
+        *item = cursor.read_u8()?;
     }
 
     // Read and verify NULL terminator
     let terminator = cursor.read_u8()?;
     if terminator != 0 {
-        return Err("Invalid octet string: missing NULL terminator".to_string());
+        return Err("Invalid octet string: missing NULL terminator".into());
     }
 
     Ok(data)
@@ -313,47 +315,47 @@ pub fn deserialize_varying_octet_string(cursor: &mut NdrCursor) -> Result<Vec<u8
 
 /// Extension trait for String to serialize as NDR varying string
 pub trait NdrStringExt {
-    fn serialize_varying(&self, cursor: &mut NdrCursor, offset: u32) -> Result<(), String>;
-    fn deserialize_varying(cursor: &mut NdrCursor) -> Result<String, String>;
+    fn serialize_varying(&self, cursor: &mut NdrCursor, offset: u32) -> NdrResult<()>;
+    fn deserialize_varying(cursor: &mut NdrCursor) -> NdrResult<String>;
 }
 
 impl NdrStringExt for String {
-    fn serialize_varying(&self, cursor: &mut NdrCursor, offset: u32) -> Result<(), String> {
+    fn serialize_varying(&self, cursor: &mut NdrCursor, offset: u32) -> NdrResult<()> {
         serialize_varying_string(cursor, offset, self)
     }
 
-    fn deserialize_varying(cursor: &mut NdrCursor) -> Result<String, String> {
+    fn deserialize_varying(cursor: &mut NdrCursor) -> NdrResult<String> {
         deserialize_varying_string(cursor)
     }
 }
 
 impl NdrStringExt for str {
-    fn serialize_varying(&self, cursor: &mut NdrCursor, offset: u32) -> Result<(), String> {
+    fn serialize_varying(&self, cursor: &mut NdrCursor, offset: u32) -> NdrResult<()> {
         serialize_varying_string(cursor, offset, self)
     }
 
-    fn deserialize_varying(_cursor: &mut NdrCursor) -> Result<String, String> {
-        Err("Cannot deserialize into &str, use String instead".to_string())
+    fn deserialize_varying(_cursor: &mut NdrCursor) -> NdrResult<String> {
+        Err("Cannot deserialize into &str, use String instead".into())
     }
 }
 
 // ========== Direct String serialization (for use with pointers) ==========
 
 impl NdrSerialize for String {
-    fn serialize(&self, cursor: &mut NdrCursor) -> Result<(), String> {
+    fn serialize(&self, cursor: &mut NdrCursor) -> NdrResult<()> {
         // Serialize as varying string with offset 0
         serialize_varying_string(cursor, 0, self)
     }
 }
 
 impl NdrDeserialize for String {
-    fn deserialize(cursor: &mut NdrCursor) -> Result<Self, String> {
+    fn deserialize(cursor: &mut NdrCursor) -> NdrResult<Self> {
         deserialize_varying_string(cursor)
     }
 }
 
 impl NdrSerialize for &str {
-    fn serialize(&self, cursor: &mut NdrCursor) -> Result<(), String> {
+    fn serialize(&self, cursor: &mut NdrCursor) -> NdrResult<()> {
         serialize_varying_string(cursor, 0, self)
     }
 }
@@ -465,7 +467,7 @@ mod tests {
         let result = serialize_varying_string(&mut cursor, 0, s);
 
         assert!(result.is_err());
-        assert!(result.unwrap_err().contains("non-ASCII"));
+        assert!(result.unwrap_err().to_string().contains("non-ASCII"));
     }
 
     #[test]
@@ -511,7 +513,10 @@ mod tests {
         let result = serialize_conformant_varying_string(&mut cursor, max_count, offset, s);
 
         assert!(result.is_err());
-        assert!(result.unwrap_err().contains("exceeds max_count"));
+        assert!(result
+            .unwrap_err()
+            .to_string()
+            .contains("exceeds max_count"));
     }
 
     #[test]

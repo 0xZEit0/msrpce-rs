@@ -10,6 +10,7 @@
 //! Endianness is determined by the DREP format label.
 
 use crate::core::{NdrCursor, NdrDeserialize, NdrSerialize};
+use crate::error::NdrResult;
 
 // ========== Unsigned Integers ==========
 
@@ -20,13 +21,13 @@ impl NdrSerialize for u8 {
     /// - Size: 1 octet
     /// - Alignment: 1 (no alignment required)
     /// - Endianness: Not applicable (single octet)
-    fn serialize(&self, cursor: &mut NdrCursor) -> Result<(), String> {
+    fn serialize(&self, cursor: &mut NdrCursor) -> NdrResult<()> {
         cursor.write_u8(*self)
     }
 }
 
 impl NdrDeserialize for u8 {
-    fn deserialize(cursor: &mut NdrCursor) -> Result<Self, String> {
+    fn deserialize(cursor: &mut NdrCursor) -> NdrResult<Self> {
         cursor.read_u8()
     }
 }
@@ -38,14 +39,14 @@ impl NdrSerialize for u16 {
     /// - Size: 2 octets
     /// - Alignment: 2
     /// - Endianness: Respects DREP byte_order
-    fn serialize(&self, cursor: &mut NdrCursor) -> Result<(), String> {
+    fn serialize(&self, cursor: &mut NdrCursor) -> NdrResult<()> {
         cursor.align(2)?;
         cursor.write_u16(*self)
     }
 }
 
 impl NdrDeserialize for u16 {
-    fn deserialize(cursor: &mut NdrCursor) -> Result<Self, String> {
+    fn deserialize(cursor: &mut NdrCursor) -> NdrResult<Self> {
         cursor.align(2)?;
         cursor.read_u16()
     }
@@ -58,14 +59,14 @@ impl NdrSerialize for u32 {
     /// - Size: 4 octets
     /// - Alignment: 4
     /// - Endianness: Respects DREP byte_order
-    fn serialize(&self, cursor: &mut NdrCursor) -> Result<(), String> {
+    fn serialize(&self, cursor: &mut NdrCursor) -> NdrResult<()> {
         cursor.align(4)?;
         cursor.write_u32(*self)
     }
 }
 
 impl NdrDeserialize for u32 {
-    fn deserialize(cursor: &mut NdrCursor) -> Result<Self, String> {
+    fn deserialize(cursor: &mut NdrCursor) -> NdrResult<Self> {
         cursor.align(4)?;
         cursor.read_u32()
     }
@@ -78,14 +79,14 @@ impl NdrSerialize for u64 {
     /// - Size: 8 octets
     /// - Alignment: 8
     /// - Endianness: Respects DREP byte_order
-    fn serialize(&self, cursor: &mut NdrCursor) -> Result<(), String> {
+    fn serialize(&self, cursor: &mut NdrCursor) -> NdrResult<()> {
         cursor.align(8)?;
         cursor.write_u64(*self)
     }
 }
 
 impl NdrDeserialize for u64 {
-    fn deserialize(cursor: &mut NdrCursor) -> Result<Self, String> {
+    fn deserialize(cursor: &mut NdrCursor) -> NdrResult<Self> {
         cursor.align(8)?;
         cursor.read_u64()
     }
@@ -100,13 +101,13 @@ impl NdrSerialize for i8 {
     /// - Represented in two's complement
     /// - Size: 1 octet
     /// - Alignment: 1
-    fn serialize(&self, cursor: &mut NdrCursor) -> Result<(), String> {
+    fn serialize(&self, cursor: &mut NdrCursor) -> NdrResult<()> {
         cursor.write_u8(*self as u8)
     }
 }
 
 impl NdrDeserialize for i8 {
-    fn deserialize(cursor: &mut NdrCursor) -> Result<Self, String> {
+    fn deserialize(cursor: &mut NdrCursor) -> NdrResult<Self> {
         let byte = cursor.read_u8()?;
         Ok(byte as i8)
     }
@@ -120,14 +121,14 @@ impl NdrSerialize for i16 {
     /// - Size: 2 octets
     /// - Alignment: 2
     /// - Endianness: Respects DREP byte_order
-    fn serialize(&self, cursor: &mut NdrCursor) -> Result<(), String> {
+    fn serialize(&self, cursor: &mut NdrCursor) -> NdrResult<()> {
         cursor.align(2)?;
         cursor.write_i16(*self)
     }
 }
 
 impl NdrDeserialize for i16 {
-    fn deserialize(cursor: &mut NdrCursor) -> Result<Self, String> {
+    fn deserialize(cursor: &mut NdrCursor) -> NdrResult<Self> {
         cursor.align(2)?;
         cursor.read_i16()
     }
@@ -141,14 +142,14 @@ impl NdrSerialize for i32 {
     /// - Size: 4 octets
     /// - Alignment: 4
     /// - Endianness: Respects DREP byte_order
-    fn serialize(&self, cursor: &mut NdrCursor) -> Result<(), String> {
+    fn serialize(&self, cursor: &mut NdrCursor) -> NdrResult<()> {
         cursor.align(4)?;
         cursor.write_i32(*self)
     }
 }
 
 impl NdrDeserialize for i32 {
-    fn deserialize(cursor: &mut NdrCursor) -> Result<Self, String> {
+    fn deserialize(cursor: &mut NdrCursor) -> NdrResult<Self> {
         cursor.align(4)?;
         cursor.read_i32()
     }
@@ -162,14 +163,14 @@ impl NdrSerialize for i64 {
     /// - Size: 8 octets
     /// - Alignment: 8
     /// - Endianness: Respects DREP byte_order
-    fn serialize(&self, cursor: &mut NdrCursor) -> Result<(), String> {
+    fn serialize(&self, cursor: &mut NdrCursor) -> NdrResult<()> {
         cursor.align(8)?;
         cursor.write_i64(*self)
     }
 }
 
 impl NdrDeserialize for i64 {
-    fn deserialize(cursor: &mut NdrCursor) -> Result<Self, String> {
+    fn deserialize(cursor: &mut NdrCursor) -> NdrResult<Self> {
         cursor.align(8)?;
         cursor.read_i64()
     }
@@ -185,14 +186,14 @@ impl NdrDeserialize for i64 {
 /// They may cause portability issues across different architectures.
 #[cfg(target_pointer_width = "32")]
 impl NdrSerialize for usize {
-    fn serialize(&self, cursor: &mut NdrCursor) -> Result<(), String> {
+    fn serialize(&self, cursor: &mut NdrCursor) -> NdrResult<()> {
         (*self as u32).serialize(cursor)
     }
 }
 
 #[cfg(target_pointer_width = "32")]
 impl NdrDeserialize for usize {
-    fn deserialize(cursor: &mut NdrCursor) -> Result<Self, String> {
+    fn deserialize(cursor: &mut NdrCursor) -> NdrResult<Self> {
         let value = u32::deserialize(cursor)?;
         Ok(value as usize)
     }
@@ -200,14 +201,14 @@ impl NdrDeserialize for usize {
 
 #[cfg(target_pointer_width = "64")]
 impl NdrSerialize for usize {
-    fn serialize(&self, cursor: &mut NdrCursor) -> Result<(), String> {
+    fn serialize(&self, cursor: &mut NdrCursor) -> NdrResult<()> {
         (*self as u64).serialize(cursor)
     }
 }
 
 #[cfg(target_pointer_width = "64")]
 impl NdrDeserialize for usize {
-    fn deserialize(cursor: &mut NdrCursor) -> Result<Self, String> {
+    fn deserialize(cursor: &mut NdrCursor) -> NdrResult<Self> {
         let value = u64::deserialize(cursor)?;
         Ok(value as usize)
     }
@@ -215,14 +216,14 @@ impl NdrDeserialize for usize {
 
 #[cfg(target_pointer_width = "32")]
 impl NdrSerialize for isize {
-    fn serialize(&self, cursor: &mut NdrCursor) -> Result<(), String> {
+    fn serialize(&self, cursor: &mut NdrCursor) -> NdrResult<()> {
         (*self as i32).serialize(cursor)
     }
 }
 
 #[cfg(target_pointer_width = "32")]
 impl NdrDeserialize for isize {
-    fn deserialize(cursor: &mut NdrCursor) -> Result<Self, String> {
+    fn deserialize(cursor: &mut NdrCursor) -> NdrResult<Self> {
         let value = i32::deserialize(cursor)?;
         Ok(value as isize)
     }
@@ -230,14 +231,14 @@ impl NdrDeserialize for isize {
 
 #[cfg(target_pointer_width = "64")]
 impl NdrSerialize for isize {
-    fn serialize(&self, cursor: &mut NdrCursor) -> Result<(), String> {
+    fn serialize(&self, cursor: &mut NdrCursor) -> NdrResult<()> {
         (*self as i64).serialize(cursor)
     }
 }
 
 #[cfg(target_pointer_width = "64")]
 impl NdrDeserialize for isize {
-    fn deserialize(cursor: &mut NdrCursor) -> Result<Self, String> {
+    fn deserialize(cursor: &mut NdrCursor) -> NdrResult<Self> {
         let value = i64::deserialize(cursor)?;
         Ok(value as isize)
     }
@@ -258,7 +259,7 @@ impl NdrDeserialize for isize {
 /// }
 ///
 /// impl NdrSerialize for MyEnum {
-///     fn serialize(&self, cursor: &mut NdrCursor) -> Result<(), String> {
+///     fn serialize(&self, cursor: &mut NdrCursor) -> NdrResult<()> {
 ///         (*self as i16).serialize(cursor)
 ///     }
 /// }
@@ -266,7 +267,6 @@ impl NdrDeserialize for isize {
 ///
 /// Note: For compatibility with older DCE/RPC versions, enums are 32-bit in some contexts.
 /// Check your specification to confirm.
-
 #[cfg(test)]
 mod tests {
     use super::*;

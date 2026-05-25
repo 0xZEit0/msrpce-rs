@@ -13,6 +13,7 @@
 
 use crate::core::{NdrCursor, NdrDeserialize, NdrSerialize};
 use crate::drep::CharFormat;
+use crate::error::{NdrError, NdrResult};
 
 impl NdrSerialize for char {
     /// Serializes a character to the NDR byte stream.
@@ -30,16 +31,12 @@ impl NdrSerialize for char {
     ///
     /// # Returns
     /// `Ok(())` on success, `Err` if character is non-ASCII or writing fails.
-    fn serialize(&self, cursor: &mut NdrCursor) -> Result<(), String> {
+    fn serialize(&self, cursor: &mut NdrCursor) -> NdrResult<()> {
         let code = *self as u32;
 
         // Vérification ASCII strict (0x00-0x7F)
         if code > 0x7F {
-            return Err(format!(
-                "Cannot serialize non-ASCII character '{}' (U+{:04X}) as NDR char. \
-                 NDR char only supports 7-bit ASCII characters (U+0000 to U+007F).",
-                self, code
-            ));
+            return Err(NdrError::NonAsciiCharacter(*self));
         }
 
         let ascii_byte = code as u8;
@@ -63,7 +60,7 @@ impl NdrDeserialize for char {
     /// # Returns
     /// `Ok(char)` containing the deserialized character,
     /// `Err` if reading fails or the byte doesn't represent a valid ASCII character.
-    fn deserialize(cursor: &mut NdrCursor) -> Result<Self, String> {
+    fn deserialize(cursor: &mut NdrCursor) -> NdrResult<Self> {
         let raw_byte = cursor.read_u8()?;
 
         // Convert according to DREP character format
@@ -75,10 +72,7 @@ impl NdrDeserialize for char {
         // Convert byte to char (ASCII only)
         match ascii_byte {
             0..=0x7F => Ok(ascii_byte as char), // Standard ASCII
-            0x80..=0xFF => Err(format!(
-                "Invalid ASCII character byte 0x{:02X} (extended ASCII not supported by Rust char)",
-                ascii_byte
-            )),
+            0x80..=0xFF => Err(NdrError::NonAsciiCharacter(ascii_byte as char)),
         }
     }
 }

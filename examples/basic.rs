@@ -2,7 +2,7 @@
 //!
 //! Exécuter avec : cargo run --example basic
 
-use ndr_rs::{Ndr, NdrCursor, NdrDeserialize, NdrSerialize};
+use msrpce_ndr::{Ndr, NdrCursor, NdrDeserialize, NdrResult, NdrSerialize};
 
 // Implémentation manuelle
 struct Person {
@@ -12,7 +12,7 @@ struct Person {
 }
 
 impl NdrSerialize for Person {
-    fn serialize(&self, cursor: &mut NdrCursor) -> Result<(), String> {
+    fn serialize(&self, cursor: &mut NdrCursor) -> NdrResult<()> {
         self.id.serialize(cursor)?;
         self.name.serialize(cursor)?;
         self.age.serialize(cursor)?;
@@ -21,7 +21,7 @@ impl NdrSerialize for Person {
 }
 
 impl NdrDeserialize for Person {
-    fn deserialize(cursor: &mut NdrCursor) -> Result<Self, String> {
+    fn deserialize(cursor: &mut NdrCursor) -> NdrResult<Self> {
         Ok(Person {
             id: u32::deserialize(cursor)?,
             name: String::deserialize(cursor)?,
@@ -30,7 +30,7 @@ impl NdrDeserialize for Person {
     }
 }
 
-fn main() -> Result<(), ndr_rs::NdrError> {
+fn main() -> Result<(), msrpce_ndr::NdrError> {
     println!("=== NDR Basic Demo ===\n");
 
     let ndr = Ndr::new();

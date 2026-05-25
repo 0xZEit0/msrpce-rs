@@ -1,6 +1,7 @@
 //! NDR Pipe Types conforme à [MS-RPCE] section 2.2.2.4
 
-use crate::core::{NdrCursor, NdrDeserialize, NdrSerialize};
+use crate::core::{NdrCursor, NdrDeserialize, NdrSerialize, DEFAULT_MAX_COLLECTION_COUNT};
+use crate::error::{NdrError, NdrResult};
 
 /// Sérialiseur de pipe
 pub struct PipeWriter<T> {
@@ -36,12 +37,12 @@ impl<T> PipeWriter<T> {
         self.buffer.len()
     }
 
-    pub fn flush(&mut self, cursor: &mut NdrCursor) -> Result<(), String>
+    pub fn flush(&mut self, cursor: &mut NdrCursor) -> NdrResult<()>
     where
         T: NdrSerialize,
     {
         if cursor.is_ndr64() {
-            return Err("NDR64 pipes are not supported yet".to_string());
+            return Err("NDR64 pipes are not supported yet".into());
         }
         if self.buffer.is_empty() {
             return Ok(());
@@ -55,12 +56,12 @@ impl<T> PipeWriter<T> {
         Ok(())
     }
 
-    pub fn finish(&mut self, cursor: &mut NdrCursor) -> Result<(), String>
+    pub fn finish(&mut self, cursor: &mut NdrCursor) -> NdrResult<()>
     where
         T: NdrSerialize,
     {
         if cursor.is_ndr64() {
-            return Err("NDR64 pipes are not supported yet".to_string());
+            return Err("NDR64 pipes are not supported yet".into());
         }
         if !self.is_done {
             self.flush(cursor)?;
@@ -87,12 +88,12 @@ impl<T> PipeReader<T> {
         }
     }
 
-    pub fn next(&mut self, cursor: &mut NdrCursor) -> Result<Option<T>, String>
+    pub fn next(&mut self, cursor: &mut NdrCursor) -> NdrResult<Option<T>>
     where
         T: NdrDeserialize,
     {
         if cursor.is_ndr64() {
-            return Err("NDR64 pipes are not supported yet".to_string());
+            return Err("NDR64 pipes are not supported yet".into());
         }
         if self.is_done {
             return Ok(None);
@@ -106,6 +107,7 @@ impl<T> PipeReader<T> {
 
         // Sinon, lire le prochain chunk
         let count = u32::deserialize(cursor)?;
+        validate_pipe_count(count)?;
 
         if count == 0 {
             self.is_done = true;
@@ -130,7 +132,7 @@ impl<T> PipeReader<T> {
         }
     }
 
-    pub fn collect_all(&mut self, cursor: &mut NdrCursor) -> Result<Vec<T>, String>
+    pub fn collect_all(&mut self, cursor: &mut NdrCursor) -> NdrResult<Vec<T>>
     where
         T: NdrDeserialize,
     {
@@ -198,12 +200,12 @@ impl<T> Pipe<T> {
         self.items.len().saturating_sub(self.position)
     }
 
-    pub fn serialize_all(&mut self, cursor: &mut NdrCursor) -> Result<(), String>
+    pub fn serialize_all(&mut self, cursor: &mut NdrCursor) -> NdrResult<()>
     where
         T: NdrSerialize,
     {
         if cursor.is_ndr64() {
-            return Err("NDR64 pipes are not supported yet".to_string());
+            return Err("NDR64 pipes are not supported yet".into());
         }
         while self.position < self.items.len() {
             let end = std::cmp::min(self.position + self.chunk_size, self.items.len());
@@ -221,17 +223,13 @@ impl<T> Pipe<T> {
 }
 
 /// Fonction utilitaire pour sérialiser un itérateur en pipe
-pub fn serialize_pipe<T, I>(
-    cursor: &mut NdrCursor,
-    items: I,
-    chunk_size: usize,
-) -> Result<(), String>
+pub fn serialize_pipe<T, I>(cursor: &mut NdrCursor, items: I, chunk_size: usize) -> NdrResult<()>
 where
     T: NdrSerialize,
     I: IntoIterator<Item = T>,
 {
     if cursor.is_ndr64() {
-        return Err("NDR64 pipes are not supported yet".to_string());
+        return Err("NDR64 pipes are not supported yet".into());
     }
     let mut chunk = Vec::with_capacity(chunk_size);
     for item in items {
@@ -256,16 +254,17 @@ where
 }
 
 /// Fonction utilitaire pour désérialiser un pipe complet
-pub fn deserialize_pipe<T>(cursor: &mut NdrCursor) -> Result<Vec<T>, String>
+pub fn deserialize_pipe<T>(cursor: &mut NdrCursor) -> NdrResult<Vec<T>>
 where
     T: NdrDeserialize,
 {
     if cursor.is_ndr64() {
-        return Err("NDR64 pipes are not supported yet".to_string());
+        return Err("NDR64 pipes are not supported yet".into());
     }
     let mut result = Vec::new();
     loop {
         let count = u32::deserialize(cursor)?;
+        validate_pipe_count(count)?;
         if count == 0 {
             break;
         }
@@ -294,11 +293,11 @@ impl<'a, T> PipeIterator<'a, T> {
 }
 
 impl<'a, T: NdrDeserialize> Iterator for PipeIterator<'a, T> {
-    type Item = Result<T, String>;
+    type Item = NdrResult<T>;
 
     fn next(&mut self) -> Option<Self::Item> {
         if self.cursor.is_ndr64() {
-            return Some(Err("NDR64 pipes are not supported yet".to_string()));
+            return Some(Err("NDR64 pipes are not supported yet".into()));
         }
         // D'abord, vérifier le chunk courant
         if self.current_index < self.current_chunk.len() {
@@ -311,6 +310,9 @@ impl<'a, T: NdrDeserialize> Iterator for PipeIterator<'a, T> {
             Ok(c) => c,
             Err(e) => return Some(Err(e)),
         };
+        if let Err(e) = validate_pipe_count(count) {
+            return Some(Err(e));
+        }
 
         if count == 0 {
             return None;
@@ -334,6 +336,17 @@ impl<'a, T: NdrDeserialize> Iterator for PipeIterator<'a, T> {
             Some(Ok(item))
         }
     }
+}
+
+fn validate_pipe_count(count: u32) -> NdrResult<()> {
+    let value = u64::from(count);
+    if value > DEFAULT_MAX_COLLECTION_COUNT {
+        return Err(NdrError::InvalidCount {
+            value,
+            max: DEFAULT_MAX_COLLECTION_COUNT,
+        });
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -438,7 +451,7 @@ mod tests {
         cursor.reset_position();
 
         let iterator = PipeIterator::<u32>::new(&mut cursor);
-        let result: Result<Vec<u32>, String> = iterator.collect();
+        let result: NdrResult<Vec<u32>> = iterator.collect();
         assert_eq!(result.unwrap(), vec![1, 2, 3, 4, 5]);
     }
 
@@ -503,6 +516,6 @@ mod tests {
         let result = serialize_pipe::<u32, _>(&mut cursor, vec![1u32, 2], 2);
 
         assert!(result.is_err());
-        assert!(result.unwrap_err().contains("NDR64 pipes"));
+        assert!(result.unwrap_err().to_string().contains("NDR64 pipes"));
     }
 }
