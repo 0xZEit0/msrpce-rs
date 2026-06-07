@@ -4,10 +4,10 @@ members = [".", "derive", "fuzz"]
 [package]
 authors = ["Ayoub Habibes <ayoubhabibes@gmail.com>"]
 name = "msrpce-ndr"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "MS-RPCE Network Data Representation (NDR/NDR64) serialization for Rust"
-repository = "https://github.com/0xZEit0/msrpce-rs"
+repository = "https://github.com/0xZEit0/msrpce-ndr"
 license = "MIT OR Apache-2.0"
 keywords = ["ndr", "rpc", "serialization", "dce", "ms-rpce"]
 categories = ["encoding", "network-programming"]
